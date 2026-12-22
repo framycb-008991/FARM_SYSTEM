@@ -23,6 +23,8 @@ jobs:
           node dashboard-migration/node_modules/playwright/cli.js install --with-deps chromium
       - name: Build preserved layouts without legacy data
         run: node dashboard-migration/build.mjs
+      - name: Audit build artifact privacy and file allowlist
+        run: node dashboard-migration/release-audit.mjs
       - name: Verify all original role layouts and direct-route lock
         run: node dashboard-migration/browser-smoke.mjs
 

@@ -3,10 +3,19 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.dirname(here),legacy=path.join(root,'antigravity-programming-ai');
 const out=path.resolve(process.argv[2]||path.join(here,'.build'));
-if(out===root||out===legacy||out===here||!out.startsWith(path.resolve(here)+path.sep))throw Error('Use a dedicated build folder beneath dashboard-migration');
+if(out!==path.join(here,'.build'))throw Error('Use the dedicated generated .build directory');
+fs.rmSync(out,{recursive:true,force:true});
 fs.mkdirSync(path.join(out,'css'),{recursive:true});fs.mkdirSync(path.join(out,'js'),{recursive:true});fs.mkdirSync(path.join(out,'images'),{recursive:true});
 const read=p=>fs.readFileSync(path.join(legacy,p),'utf8'),write=(p,c)=>fs.writeFileSync(path.join(out,p),c);
 let html=read('index.html');
+// Remove the static simulated values, not the original dashboard components.
+html=html.replace(/(<div class="sidebar-footer-desc"[^>]*>)[\s\S]*?<\/div>/,'$1Mecuzi · TCMS3</div>')
+ .replace(/(<span class="card-title" data-i18n="tm.overview_title">)[^<]*<\/span>/,'$1Executive Field Summary</span>')
+ .replace(/(<span class="card-title" data-i18n="tm.trends_title">)[^<]*<\/span>/,'$1Monthly Yield Trajectory</span>')
+ .replace(/(<span class="package-period"[^>]*>)[^<]*<\/span>/,'$1—</span>')
+ .replace('INVESTOR VIEW · DEMO DATA','INVESTOR VIEW · VERIFIED RECORDS')
+ .replace(/(<p data-i18n="tm.donors_desc">)[^<]*<\/p>/,'$1Institutional downloads are not enabled in this release.</p>');
+
 html=html.replace(/<link[^>]+href="https:\/\/[^"]+"[^>]*>/g,'').replace(/<script[^>]+src="https:\/\/[^"]+"[^>]*><\/script>/g,'');
 html=html.replace(/<h1 id="heroBannerTitle"[^>]*>[\s\S]*?<\/h1>/,'<h1 id="heroBannerTitle">—</h1>').replace(/<p id="heroBannerSubtitle"[^>]*>[\s\S]*?<\/p>/,'<p id="heroBannerSubtitle">—</p>');
 html=html.replace(/<span class="alert-count-badge"[^>]*>[\s\S]*?<\/span>/,'<span class="alert-count-badge" id="alertCountBadge">—</span>');
@@ -43,9 +52,21 @@ app=app.replace(/const scorecards = \[[\s\S]*?\];/,'const scorecards = MECUZI_DA
 app=app.replace('const rows = res.data.map(e => {','const rows = res.data.filter(e=>e.unit===sectionKey).map(e => {');
 write('js/app.js',app);
 let i18n=read('js/i18n.js').split('\n').filter(l=>!/^\s*'(?:hero\.|fields\.fld_|audit_meta\.|alerts\.(?:water|mech|coverage|fuel)|auth\.lbl_emp_number)/.test(l)).join('\n');
+const neutral={
+ 'app.unit_footer_desc':['Mecuzi · TCMS3','Mecuzi · TCMS3','Mecuzi · TCMS3'],
+ 'tm.overview_title':['Resumo Executivo dos Talhões','Executive Field Summary','田塊營運總覽'],
+ 'tm.trends_title':['Trajetória de Rendimento Mensal','Monthly Yield Trajectory','月產量趨勢變化'],
+ 'tm.donors_period':['—','—','—'],
+ 'tm.donors_desc':['Os ficheiros institucionais ainda não estão disponíveis.','Institutional downloads are not enabled in this release.','本版本尚未啟用機構報告下載。'],
+ 'tm.stats.active_fields_sub':['—','—','—'],
+ 'tm.stats.total_yield_sub':['—','—','—'],
+ 'tm.stats.critical_alerts_sub':['—','—','—'],
+ 'tm.stats.techs_field_sub':['—','—','—']
+};
+for(const [key,values] of Object.entries(neutral)){let index=0;i18n=i18n.split('\n').map(line=>line.trimStart().startsWith("'"+key+"':")?"    '"+key+"': "+JSON.stringify(values[index++]??'—')+",":line).join('\n')}
 i18n=i18n.replace(/DEMO DATA/g,'VERIFIED RECORDS').replace(/Not available in demo data/g,'No verified data available');
 write('js/i18n.js',i18n);
-write('css/styles.css',read('css/styles.css').replace(/@import url\([^;]+;/g,'')+'\n.migration-banner{color:#38532c;background:#edf5e8;padding:.65rem 1rem;border:1px solid #d0e0c8;border-radius:8px;margin-bottom:1rem}.migration-note{padding:.8rem;color:#586650}.migration-banner+label{display:block;margin:0 0 .8rem}.migration-banner+label[hidden]{display:none!important}.toast-container{pointer-events:none}.unit-add-record{margin:.8rem;padding:.6rem;border:1px solid #d0e0c8;border-radius:8px}.unit-add-record summary{cursor:pointer;font-weight:600}.gis-grid{background:repeating-linear-gradient(0deg,transparent,transparent 49px,#cbd6c8 49px,#cbd6c8 50px),repeating-linear-gradient(90deg,#e9f0e7,#e9f0e7 49px,#cbd6c8 49px,#cbd6c8 50px)}.gis-caption{font-size:12px;color:#485843;margin:8px 0}');
+write('css/styles.css',read('css/styles.css').replace(/@import url\([^;]+;/g,'')+'\n.migration-banner{color:#38532c;background:#edf5e8;padding:.65rem 1rem;border:1px solid #d0e0c8;border-radius:8px;margin-bottom:1rem}.migration-note{padding:.8rem;color:#586650}.migration-banner+label{display:block;margin:0 0 .8rem}.migration-banner+label[hidden]{display:none!important}.toast-container{pointer-events:none}.app-main-content{min-width:0;overflow-x:clip}.role-interface-container,.tab-pane,.card,.form-grid-2,.form-group{min-width:0;max-width:100%}.form-control{min-width:0;max-width:100%}#pane_ops_reports{position:relative;min-width:0}#pane_ops_reports .card{width:100%;box-sizing:border-box}@media(min-width:901px){.app-main-content{flex:0 0 calc(100% - var(--sidebar-width));margin-left:var(--sidebar-width);width:calc(100% - var(--sidebar-width));max-width:calc(100% - var(--sidebar-width))}}.unit-add-record{margin:.8rem;padding:.6rem;border:1px solid #d0e0c8;border-radius:8px}.unit-add-record summary{cursor:pointer;font-weight:600}.gis-grid{background:repeating-linear-gradient(0deg,transparent,transparent 49px,#cbd6c8 49px,#cbd6c8 50px),repeating-linear-gradient(90deg,#e9f0e7,#e9f0e7 49px,#cbd6c8 49px,#cbd6c8 50px)}.gis-caption{font-size:12px;color:#485843;margin:8px 0}');
 for(const p of ['read-api.js','dashboard-ui.js','gis-map.js','unit-schema.js'])fs.copyFileSync(path.join(here,p),path.join(out,'js',p));
 fs.copyFileSync(path.join(legacy,'js','geo.js'),path.join(out,'js','geo.js'));
 for(const p of ['tzu-chi-logo.png','cashew-leaf-thumb.png','cashew-leaf-main.png','cashews-thumb.png','cashews-main.png','icon-search-circle.png'])fs.copyFileSync(path.join(legacy,'images',p),path.join(out,'images',p));

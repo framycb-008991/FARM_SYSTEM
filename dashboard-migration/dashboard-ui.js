@@ -15,13 +15,15 @@ const copy=()=>labels[currentLocale]||labels['en-GB'];
 const byId=id=>document.getElementById(id);
 function note(el,text){if(el){el.replaceChildren();const p=document.createElement('p');p.className='migration-note';p.textContent=text;el.append(p)}}
 const disabled=()=>showToast(copy().unavailable,'warning');
+const originalAssignments=renderPmAssignments;
+renderPmAssignments=()=>{originalAssignments();document.querySelectorAll('#pmAssignmentsTableBody select').forEach(sel=>{sel.disabled=true;sel.title=copy().unavailable;sel.removeAttribute('onchange')})};
 const originalRender=renderDataForRole,originalSwitch=switchRole,originalTab=switchTab;
-const originalLocale=()=>{const l=copy();for(const [id,val] of [['authStepTitle',l.title],['securePortalText',l.detail],['securePortalLink',l.portal],['migrationBanner',TCMSDashboard.session?.truncated?l.truncated:l.read],['ownerRoleLabel',l.role]]){const e=byId(id);if(e)e.textContent=val}formLabels();const exp=document.querySelector("[onclick=\"exportOpsReport('xlsx')\"]");if(exp){exp.removeAttribute("data-i18n");exp.textContent="CSV"}const pdf=document.querySelector("[onclick=\"exportOpsReport('pdf')\"]");if(pdf)pdf.disabled=true};
+const originalLocale=()=>{const l=copy();for(const [id,val] of [['authStepTitle',l.title],['securePortalText',l.detail],['securePortalLink',l.portal],['migrationBanner',TCMSDashboard.session?.truncated?l.truncated:l.read],['ownerRoleLabel',l.role]]){const e=byId(id);if(e)e.textContent=val}formLabels();const exp=document.querySelector("[onclick=\"exportOpsReport('xlsx')\"]");if(exp){exp.removeAttribute("data-i18n");exp.textContent="CSV"}const pdf=document.querySelector("[onclick=\"exportOpsReport('pdf')\"]");if(pdf)pdf.disabled=true;const ai=byId('openCopilotBtn');if(ai){ai.disabled=true;ai.title=l.unavailable}};
 openAuthModal=()=>{byId('authModalBackdrop')?.classList.add('open');originalLocale()};
 closeAuthModal=()=>{if(TCMSDashboard.session)byId('authModalBackdrop')?.classList.remove('open')};
 guardRoleInterface=role=>TCMSDashboard.session?.role===role?role:TCMSDashboard.session?.role||null;
 switchRole=role=>{if(TCMSDashboard.session?.role===role)originalSwitch(role)};
-switchTab=tab=>{const role=TCMSDashboard.session?.role;if(role&&ROLE_NAV_CONFIG[role]?.some(x=>x.id===tab)){FarmMap?.pause?.();originalTab(tab)}};
+switchTab=tab=>{const role=TCMSDashboard.session?.role;if(role&&ROLE_NAV_CONFIG[role]?.some(x=>x.id===tab)){FarmMap?.pause?.();const main=document.querySelector('.app-main-content');if(main)main.scrollLeft=0;originalTab(tab)}};
 updateHeroBanner=role=>{if(byId('heroBannerTitle'))byId('heroBannerTitle').textContent=t('roles.'+role);if(byId('heroBannerSubtitle'))byId('heroBannerSubtitle').textContent=copy().read};
 applyAlertVisibility=()=>{};
 renderClimateAlerts=async()=>{const chip=byId('alertCountBadge');if(chip)chip.textContent='—';note(byId('alertCardsGrid'),copy().empty);for(const id of ['tmClimateSummary','admClimateSummary','ftClimateContent'])note(byId(id),copy().unavailable)};
