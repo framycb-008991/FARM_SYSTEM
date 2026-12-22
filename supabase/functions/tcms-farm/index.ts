@@ -6,6 +6,9 @@ const allowedOperations = new Set([
 ]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY=256*1024;
+// Public TCMS identity contract, confirmed in the central Portal's docs/farm-connection.txt.
+// These HTTPS addresses are public configuration, not credentials. Explicit Edge settings override them.
+const centralDefaults=Object.freeze({origin:'https://fernandocossa-bot.github.io',context:'https://yvrrfedbaugqfgrvnmar.supabase.co/functions/v1/tcms3-context',issuer:'https://yvrrfedbaugqfgrvnmar.supabase.co/auth/v1'});
 const centralDenials=new Set(['PASSWORD_CHANGE_REQUIRED','ACCOUNT_DISABLED','GLOBAL_LOCKED']);
 const localStatuses = {ACCESS_PENDING:403,ACCESS_DENIED:403,GLOBAL_LOCKED:403,VALIDATION_ERROR:400,CONFLICT:409,NOT_FOUND:404};
 function validOrigin(value) {
@@ -21,9 +24,9 @@ async function limitedJson(request) {
 }
 Deno.serve(async request=>{
  const correlationId=crypto.randomUUID();
- const portalOrigin=Deno.env.get('TCMS_PORTAL_ORIGIN');
- const centralContext=Deno.env.get('TCMS_PORTAL_CONTEXT_URL');
- const issuer=Deno.env.get('TCMS_PORTAL_ISSUER');
+ const portalOrigin=Deno.env.get('TCMS_PORTAL_ORIGIN')??centralDefaults.origin;
+ const centralContext=Deno.env.get('TCMS_PORTAL_CONTEXT_URL')??centralDefaults.context;
+ const issuer=Deno.env.get('TCMS_PORTAL_ISSUER')??centralDefaults.issuer;
  const farmUrl=Deno.env.get('SUPABASE_URL');
  const farmKey=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
  const configured=Boolean(validOrigin(portalOrigin)&&validContextUrl(centralContext)&&issuer&&validOrigin(farmUrl)&&farmKey);

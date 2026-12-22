@@ -1,0 +1,48 @@
+--- a/js/farm.js
++++ b/js/farm.js
+@@ -1,7 +1,7 @@
+-const launchUrl='https://framycb-008991.github.io/mecuzi-farm-tcms3/';
++const launchUrl='https://framycb-008991.github.io/FARM_SYSTEM/';
+ const origin=new URL(launchUrl).origin;
+-const gateway='https://qkcqjaihdrrmrkmgiejy.supabase.co/functions/v1/tcms-farm';
+-const operations=new Set(['access.status','access.request','points.read']);
++const gateway='https://vjzpljgenxmurntkymho.supabase.co/functions/v1/tcms-farm';
++const operations=new Set(['access.status','access.request','points.read','plots.read','access.review']);
+ const identity=s=>s.user.id+':'+JSON.parse(atob(s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).session_id;
+ async function session(client,ctx){
+  const {data:{session:s},error}=await client.auth.getSession();
+@@ -9,6 +9,7 @@
+  return s;
+ }
+ async function call(client,ctx,operation,payload={},pin){
++ if(!operations.has(operation))throw Error();
+  const s=await session(client,ctx);
+  const expected=pin||identity(s);
+  if(identity(s)!==expected)throw Error();
+--- a/tests/farm.test.cjs
++++ b/tests/farm.test.cjs
+@@ -5,12 +5,15 @@
+  assert(validRequest(event,child));
+  assert(!validRequest({...event,origin:'https://mecuzi-digital-farm.hushedwasp32768.chatgpt.site'},child));
+  assert(!validRequest(event,{}));
++ assert(validRequest({...event,data:{...event.data,operation:'plots.read'}},child));
++ assert(!validRequest({...event,data:{...event.data,operation:'plots.create'}},child));
+  assert(!validRequest({...event,origin:'https://example.org'},child));
+  assert(!validRequest({...event,data:{...event.data,operation:'access.decide'}},child));
+  let sid='a',state='pending',swap=false;
+  const client={auth:{getSession:async()=>({data:{session:{user:{id:'me'},access_token:'a.'+Buffer.from(JSON.stringify({session_id:sid})).toString('base64url')+'.b'}}})}};
+  const ctx={user_id:'me',can_enter:true};
+  global.fetch=async(url,options)=>{
++  assert.equal(url,'https://vjzpljgenxmurntkymho.supabase.co/functions/v1/tcms-farm');
+   assert.equal(options.redirect,'error');
+   if(!options.method)return Response.json({module:'TCMS3',version:1,configured:true});
+   if(swap)sid='b';
+@@ -27,7 +30,7 @@
+  farm.bind({addEventListener:(_,fn)=>click=fn},client,ctx,()=>true);
+  await click();
+  child.closed=true;
+- assert.equal(opened,'https://framycb-008991.github.io/mecuzi-farm-tcms3/');
++ assert.equal(opened,'https://framycb-008991.github.io/FARM_SYSTEM/');
+  assert.equal(typeof receive,'function');
+  swap=true;
+  await assert.rejects(farm.call(client,ctx,'points.read'));
