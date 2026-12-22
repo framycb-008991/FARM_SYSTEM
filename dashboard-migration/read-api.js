@@ -62,8 +62,17 @@ function review(collection,id,decision){
  if(!allowed)return deny();
  return write('dashboard.record.review',{collection,id,decision,expectedVersion:row.version});
 }
+// GIS transport uses the same exact-origin, session-bound broker.
+async function gis(operation,payload={}){
+ const session=current,generation=epoch;
+ const editable=['farm_technician','production_manager'].includes(session?.role);
+ if(!session||!['top_management','farm_technician','production_manager'].includes(session.role)||(!['points.read','plots.read'].includes(operation)&&(!editable||!['plots.create','plots.update'].includes(operation))))throw Error('access denied');
+ const result=await call(operation,payload);
+ if(current!==session||epoch!==generation||closed||!result||result.error)throw Error('access denied');
+ return result;
+}
 const api={ROLES,createFieldReport,submitOpsEntry,reviewFieldReport:(_,id,d)=>review("fieldReports",id,d),reviewOpsSubmission:(_,id,d)=>review("opsEntries",id,d),async verifyAccessToken(){try{const claims=await snapshot(current?.role);return {ok:true,status:200,claims}}catch{clear();return deny()}},async logout(){lock();return {ok:true}},async listUnitRecords(_,entity){return read(entityMap[entity])},async listOpsSubmissions(){return read('opsEntries')},async listFields(){return read('fields')},async listEmployees(){return read('employees')},async listAuditLogs(){return read('auditLogs')},async getReportsSummary(){return read('yieldData')},async getReportsTrends(){return read('yieldData')},async listClimateAlerts(){return read('climateAlerts')},async listClimateThresholds(){return read('climateAlertThresholds')},async getReviewQueue(){return read('fieldReports')}};
 global.MockAPI=new Proxy(api,{get(t,k){if(Object.hasOwn(t,k))return t[k];return async()=>deny()}});
-global.TCMSDashboard=Object.freeze({snapshot,clear,lock,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
+global.TCMSDashboard=Object.freeze({snapshot,clear,lock,gis,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
 })(window);
 

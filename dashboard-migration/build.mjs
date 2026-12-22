@@ -23,7 +23,18 @@ const authStart=html.indexOf('<div class="auth-modal-backdrop" id="authModalBack
 if(authStart<0||authEnd<0)throw Error('Authentication region changed');
 html=html.slice(0,authStart)+'<div class="auth-modal-backdrop open" id="authModalBackdrop"><div class="auth-modal-card"><div class="auth-header"><img class="auth-header-logo" src="images/tzu-chi-logo.png" alt="Tzu Chi"><h3 class="auth-title" id="authStepTitle">Secure TCMS access</h3><p class="auth-subtitle" id="securePortalText">Central sign-in required.</p></div><div class="form-group"><a class="btn btn-primary" id="securePortalLink" href="https://fernandocossa-bot.github.io/tcms-portal/home.html">Continue to TCMS Portal</a><button id="secureRetry" class="btn btn-secondary" type="button">Retry</button><select id="lockedLanguage" aria-label="Language"><option value="en-GB">English</option><option value="pt-MZ">Português</option><option value="zh-TW">繁體中文</option></select></div></div></div>\n'+html.slice(authEnd);
 html=html.replace('<main class="app-main-content">','<main class="app-main-content"><div class="migration-banner" id="migrationBanner">Verified records</div><label id="ownerRoleWrap" hidden><span id="ownerRoleLabel">Module administrator view</span><select class="form-control" id="ownerRoleSelect"></select></label>');
-html=html.replace(/<script src="js\/(data|api|copilot|map)\.js"><\/script>/g,'').replace('<script src="js/app.js"></script>','<script src="js/read-api.js"></script><script src="js/app.js"></script><script src="js/dashboard-ui.js"></script>');
+html=html.replace(/<script src="js\/(data|api|copilot|map)\.js"><\/script>/g,'').replace('<script src="js/app.js"></script>','<script src="js/read-api.js"></script><script src="js/gis-map.js"></script><script src="js/app.js"></script><script src="js/dashboard-ui.js"></script>');
+// Leaflet is bundled locally, with the exact baseline version and hashes.
+const leaflet=path.join(here,'node_modules','leaflet','dist');
+if(!fs.existsSync(path.join(leaflet,'leaflet.js')))throw Error('Install pinned leaflet@1.9.4 before build');
+const {createHash}=await import('node:crypto');
+for(const [name,hash] of [['leaflet.js','20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='],['leaflet.css','p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=']]){
+ const data=fs.readFileSync(path.join(leaflet,name));if(createHash('sha256').update(data).digest('base64')!==hash)throw Error('Leaflet integrity mismatch');
+ fs.mkdirSync(path.join(out,'vendor'),{recursive:true});fs.writeFileSync(path.join(out,'vendor',name),data);
+}
+fs.copyFileSync(path.join(here,'node_modules','leaflet','LICENSE'),path.join(out,'vendor','LEAFLET-LICENSE.txt'));
+fs.cpSync(path.join(leaflet,'images'),path.join(out,'vendor','images'),{recursive:true});
+html=html.replace('</head>','<link rel="stylesheet" href="vendor/leaflet.css"><script src="vendor/leaflet.js"></script></head>');
 html=html.replace('</head>', '<meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data:; connect-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'"></head>');
 write('index.html',html);
 let app=read('js/app.js').replace(/, badge: '[^']*'/g,'').replace(/'TZ11244045';/g,"'';");
@@ -33,8 +44,9 @@ write('js/app.js',app);
 let i18n=read('js/i18n.js').split('\n').filter(l=>!/^\s*'(?:hero\.|fields\.fld_|audit_meta\.|alerts\.(?:water|mech|coverage|fuel)|auth\.lbl_emp_number)/.test(l)).join('\n');
 i18n=i18n.replace(/DEMO DATA/g,'VERIFIED RECORDS').replace(/Not available in demo data/g,'No verified data available');
 write('js/i18n.js',i18n);
-write('css/styles.css',read('css/styles.css').replace(/@import url\([^;]+;/g,'')+'\n.migration-banner{color:#38532c;background:#edf5e8;padding:.65rem 1rem;border:1px solid #d0e0c8;border-radius:8px;margin-bottom:1rem}.migration-note{padding:.8rem;color:#586650}.migration-banner+label{display:block;margin:0 0 .8rem}.migration-banner+label[hidden]{display:none!important}');
-for(const p of ['read-api.js','dashboard-ui.js'])fs.copyFileSync(path.join(here,p),path.join(out,'js',p));
+write('css/styles.css',read('css/styles.css').replace(/@import url\([^;]+;/g,'')+'\n.migration-banner{color:#38532c;background:#edf5e8;padding:.65rem 1rem;border:1px solid #d0e0c8;border-radius:8px;margin-bottom:1rem}.migration-note{padding:.8rem;color:#586650}.migration-banner+label{display:block;margin:0 0 .8rem}.migration-banner+label[hidden]{display:none!important}.toast-container{pointer-events:none}.gis-grid{background:repeating-linear-gradient(0deg,transparent,transparent 49px,#cbd6c8 49px,#cbd6c8 50px),repeating-linear-gradient(90deg,#e9f0e7,#e9f0e7 49px,#cbd6c8 49px,#cbd6c8 50px)}.gis-caption{font-size:12px;color:#485843;margin:8px 0}');
+for(const p of ['read-api.js','dashboard-ui.js','gis-map.js'])fs.copyFileSync(path.join(here,p),path.join(out,'js',p));
+fs.copyFileSync(path.join(legacy,'js','geo.js'),path.join(out,'js','geo.js'));
 for(const p of ['tzu-chi-logo.png','cashew-leaf-thumb.png','cashew-leaf-main.png','cashews-thumb.png','cashews-main.png','icon-search-circle.png'])fs.copyFileSync(path.join(legacy,'images',p),path.join(out,'images',p));
 console.log('Built original dashboard layout, scoped read/write adapter and no data.js/server.js. Not a public release: '+out);
 
