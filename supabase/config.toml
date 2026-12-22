@@ -1,0 +1,2 @@
+[functions.tcms-farm]
+verify_jwt = false
