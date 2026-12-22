@@ -1,0 +1,27 @@
+name: Validate original dashboard migration
+on:
+  push:
+    branches: [main]
+    paths: ['dashboard-migration/**','supabase/**','.github/workflows/dashboard-migration-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test isolated data adapter and gateway
+        run: node --test dashboard-migration/read-api.test.mjs supabase/tests/tcms_gateway.test.mjs
+      - name: Build preserved layouts without legacy data
+        run: node dashboard-migration/build.mjs
+      - name: Install pinned browser test runner
+        run: |
+          npm install --prefix dashboard-migration --no-save --package-lock=false --ignore-scripts playwright@1.62.1
+          node dashboard-migration/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Verify all original role layouts and direct-route lock
+        run: node dashboard-migration/browser-smoke.mjs

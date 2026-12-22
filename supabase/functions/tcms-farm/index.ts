@@ -2,7 +2,7 @@
 // Central Portal tokens are never sent to the Farm browser or trusted from payloads.
 const allowedOperations = new Set([
  'access.status','access.request','access.review','access.decide','points.read',
- 'plots.read','plots.create','plots.update',
+ 'plots.read','plots.create','plots.update','dashboard.snapshot','dashboard.record.submit','dashboard.record.review',
 ]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY=256*1024;

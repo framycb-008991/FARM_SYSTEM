@@ -1,0 +1,30 @@
+begin;
+do $test$
+declare i text:='urn:tcms3:write-test:'||gen_random_uuid(); f uuid; p uuid; q uuid; tech uuid:=gen_random_uuid(); mgr uuid:=gen_random_uuid(); outsider uuid:=gen_random_uuid(); driver uuid:=gen_random_uuid(); lead uuid:=gen_random_uuid(); hr uuid:=gen_random_uuid(); cid uuid:=gen_random_uuid(); fid text:=gen_random_uuid()::text; rid text:=gen_random_uuid()::text; oid text:=gen_random_uuid()::text; r jsonb; payload jsonb;
+begin
+ insert into farm_private.farms(code,name) values(left(gen_random_uuid()::text,8),'Synthetic') returning id into f;
+ insert into farm_private.production_points(farm_id,code,name) values(f,'P','Synthetic P') returning id into p;
+ insert into farm_private.production_points(farm_id,code,name) values(f,'Q','Synthetic Q') returning id into q;
+ insert into farm_private.memberships(identity_issuer,portal_user_id,state) select i,u,'approved' from unnest(array[tech,mgr,outsider,driver,lead,hr]) u;
+ insert into farm_private.dashboard_role_assignments(identity_issuer,portal_user_id,role_name) values(i,tech,'farm_technician'),(i,mgr,'production_manager'),(i,outsider,'production_manager'),(i,driver,'driver'),(i,lead,'operations_support_lead'),(i,hr,'hr_facility_lead');
+ insert into farm_private.membership_grants(identity_issuer,portal_user_id,capability,production_point_id) values(i,tech,'farm.points.read',p),(i,mgr,'farm.points.read',p),(i,outsider,'farm.points.read',q);
+ insert into farm_private.dashboard_records(collection,record_id,production_point_id,subject_issuer,subject_id,data,source_ref,import_state) values('fields',fid,p,i,tech,'{"nameKey":"Synthetic"}','test','verified');
+ payload:=jsonb_build_object('collection','fieldReports','id',rid,'fieldId',fid,'reportType','harvest','qtyKg',1.5,'notes','synthetic','technicianId',outsider,'reviewStatus','approved');
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',payload,cid);if r->'record'->>'technicianId' is distinct from tech::text or r->'record'->>'reviewStatus' is distinct from 'pending_review' then raise exception 'field report submit: %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',payload,cid);if r->>'deduplicated' is distinct from 'true' then raise exception 'idempotency: %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',jsonb_set(payload,'{qtyKg}','3'::jsonb),cid);if r->>'error' is distinct from 'CONFLICT' then raise exception 'idempotency conflict: %',r;end if;
+ payload:=jsonb_build_object('collection','fieldReports','id',rid,'decision','approved','expectedVersion',1);
+ r:=public.tcms3_dispatch(i,outsider,false,'dashboard.record.review',payload,cid);if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'scope review: %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.review',payload,cid);if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'self review: %',r;end if;
+ r:=public.tcms3_dispatch(i,mgr,false,'dashboard.record.review',payload,cid);if r->'record'->>'reviewStatus' is distinct from 'approved' or r->'record'->>'version' is distinct from '2' then raise exception 'manager review: %',r;end if;
+ r:=public.tcms3_dispatch(i,mgr,false,'dashboard.record.review',payload,cid);if r->>'error' is distinct from 'CONFLICT' then raise exception 'repeated review: %',r;end if;
+ payload:=jsonb_build_object('collection','opsEntries','id',oid,'formId','trip_log','unit','hr_services','data','{"destination":"synthetic","purpose":"test","km":12,"fuelL":1}'::jsonb);
+ r:=public.tcms3_dispatch(i,driver,false,'dashboard.record.submit',jsonb_set(payload,'{formId}','"meal_served"'),cid);if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'form forgery: %',r;end if;
+ r:=public.tcms3_dispatch(i,driver,false,'dashboard.record.submit',jsonb_set(payload,'{data,km}','-1'),cid);if r->>'error' is distinct from 'VALIDATION_ERROR' then raise exception 'negative quantity: %',r;end if;
+ r:=public.tcms3_dispatch(i,driver,false,'dashboard.record.submit',payload,cid);if r->'record'->>'unit' is distinct from 'operations' or r->'record'->>'submittedBy' is distinct from driver::text then raise exception 'server unit and actor: %',r;end if;
+ payload:=jsonb_build_object('collection','opsEntries','id',oid,'decision','approved','expectedVersion',1);
+ r:=public.tcms3_dispatch(i,hr,false,'dashboard.record.review',payload,cid);if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'unit cross review: %',r;end if;
+ r:=public.tcms3_dispatch(i,lead,false,'dashboard.record.review',payload,cid);if r->'record'->>'reviewStatus' is distinct from 'approved' then raise exception 'unit review: %',r;end if;
+ if (select count(*) from farm_private.operation_audit a where a.actor_issuer=i and a.target_id in (rid,oid))<>4 then raise exception 'audit count';end if;
+end $test$;
+rollback;
