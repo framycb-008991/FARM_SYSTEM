@@ -1,0 +1,97 @@
+--- a/js/farm.js
++++ b/js/farm.js
+@@ -1,7 +1,24 @@
+-const launchUrl='https://framycb-008991.github.io/mecuzi-farm-tcms3/';
++const launchUrl='https://framycb-008991.github.io/FARM_SYSTEM/dashboard/';
+ const origin=new URL(launchUrl).origin;
+-const gateway='https://qkcqjaihdrrmrkmgiejy.supabase.co/functions/v1/tcms-farm';
+-const operations=new Set(['access.status','access.request','points.read']);
++const gateway='https://vjzpljgenxmurntkymho.supabase.co/functions/v1/tcms-farm';
++const operations=new Set(['access.status','access.request','points.read','plots.read','access.review','dashboard.snapshot','dashboard.record.submit','dashboard.record.review']);
++const roleNames=new Set(['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant']);
++const idPattern=/^[A-Za-z0-9_-]{1,128}$/;
++const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
++const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
++const keys=(x,allowed)=>Object.keys(x).every(k=>allowed.includes(k));
++export function validPayload(op,p={}){
++ if(!plain(p))return false;
++ if(op==='dashboard.snapshot')return keys(p,['role'])&&(p.role===undefined||roleNames.has(p.role));
++ if(op==='dashboard.record.review')return keys(p,['collection','id','decision','expectedVersion'])&&['fieldReports','opsEntries'].includes(p.collection)&&typeof p.id==='string'&&idPattern.test(p.id)&&['approved','flagged'].includes(p.decision)&&Number.isSafeInteger(p.expectedVersion)&&p.expectedVersion>0;
++ if(op==='dashboard.record.submit'){
++  if(typeof p.id!=='string'||!uuidPattern.test(p.id))return false;
++  if(p.collection==='fieldReports')return keys(p,['collection','id','fieldId','reportType','qtyKg','notes'])&&typeof p.fieldId==='string'&&idPattern.test(p.fieldId)&&['harvest','inspection','planting','issue'].includes(p.reportType)&&Number.isFinite(p.qtyKg)&&p.qtyKg>=0&&p.qtyKg<=1e9&&typeof p.notes==='string'&&p.notes.length<=2000;
++  if(p.collection==='opsEntries')return keys(p,['collection','id','formId','data'])&&typeof p.formId==='string'&&/^[a-z_]{1,60}$/.test(p.formId)&&plain(p.data)&&Object.keys(p.data).length<=10&&Object.entries(p.data).every(([k,v])=>/^[a-zA-Z][a-zA-Z0-9]{0,40}$/.test(k)&&(typeof v==='string'?v.length<=500:Number.isFinite(v)&&v>=0&&v<=1e9));
++  return false;
++ }
++ return Object.keys(p).length===0;
++}
+ const identity=s=>s.user.id+':'+JSON.parse(atob(s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).session_id;
+ async function session(client,ctx){
+  const {data:{session:s},error}=await client.auth.getSession();
+@@ -9,6 +26,7 @@
+  return s;
+ }
+ async function call(client,ctx,operation,payload={},pin){
++ if(!operations.has(operation)||!validPayload(operation,payload))throw Error();
+  const s=await session(client,ctx);
+  const expected=pin||identity(s);
+  if(identity(s)!==expected)throw Error();
+@@ -22,7 +40,7 @@
+ export function validRequest(e,child){
+  const d=e.data;
+  return e.source===child&&e.origin===origin&&d?.module==='TCMS3'&&d.version===1&&d.type==='tcms.module.request'&&
+- typeof d.id==='string'&&/^[a-f0-9-]{36}$/i.test(d.id)&&operations.has(d.operation);
++ typeof d.id==='string'&&/^[a-f0-9-]{36}$/i.test(d.id)&&operations.has(d.operation)&&validPayload(d.operation,d.payload);
+ }
+ let disconnect;
+ function bind(button,client,ctx,active){
+@@ -46,7 +64,7 @@
+    busy=true;
+    const response={type:'tcms.module.response',id:e.data.id};
+    try{
+-    const result=await call(client,ctx,e.data.operation,{},pin);
++    const result=await call(client,ctx,e.data.operation,e.data.payload||{},pin);
+     if(!stopped)send({...response,ok:true,result});
+    }catch{if(!stopped)send({...response,ok:false,error:'SERVICE_UNAVAILABLE'});}
+    finally{busy=false;}
+--- a/tests/farm.test.cjs
++++ b/tests/farm.test.cjs
+@@ -1,16 +1,27 @@
+ const assert=require('node:assert/strict');
+ (async()=>{
+- const {farm,validRequest}=await import('../js/farm.js');
++ const {farm,validRequest,validPayload}=await import('../js/farm.js');
+  const child={},event={source:child,origin:'https://framycb-008991.github.io',data:{type:'tcms.module.request',module:'TCMS3',version:1,id:crypto.randomUUID(),operation:'points.read'}};
+  assert(validRequest(event,child));
+  assert(!validRequest({...event,origin:'https://mecuzi-digital-farm.hushedwasp32768.chatgpt.site'},child));
+  assert(!validRequest(event,{}));
++ assert(validRequest({...event,data:{...event.data,operation:'plots.read'}},child));
++ assert(!validRequest({...event,data:{...event.data,operation:'plots.create'}},child));
+  assert(!validRequest({...event,origin:'https://example.org'},child));
+  assert(!validRequest({...event,data:{...event.data,operation:'access.decide'}},child));
+- let sid='a',state='pending',swap=false;
++ assert(validPayload('dashboard.snapshot',{role:'administrator'}));
++ assert(!validPayload('dashboard.snapshot',{role:'administrator',ownerKind:'system_owner'}));
++ const submission={collection:'fieldReports',id:crypto.randomUUID(),fieldId:'field-a',reportType:'harvest',qtyKg:12,notes:'test'};
++ assert(validPayload('dashboard.record.submit',submission));
++ assert(!validPayload('dashboard.record.submit',{...submission,submittedBy:'other'}));
++ assert(!validPayload('dashboard.record.submit',{...submission,qtyKg:-1}));
++ assert(validPayload('dashboard.record.review',{collection:'fieldReports',id:submission.id,decision:'approved',expectedVersion:1}));
++ assert(!validPayload('dashboard.record.review',{collection:'fieldReports',id:submission.id,decision:'approved',expectedVersion:0}));
++ let sid='a' ,state='pending',swap=false;
+  const client={auth:{getSession:async()=>({data:{session:{user:{id:'me'},access_token:'a.'+Buffer.from(JSON.stringify({session_id:sid})).toString('base64url')+'.b'}}})}};
+  const ctx={user_id:'me',can_enter:true};
+  global.fetch=async(url,options)=>{
++  assert.equal(url,'https://vjzpljgenxmurntkymho.supabase.co/functions/v1/tcms-farm');
+   assert.equal(options.redirect,'error');
+   if(!options.method)return Response.json({module:'TCMS3',version:1,configured:true});
+   if(swap)sid='b';
+@@ -27,7 +38,7 @@
+  farm.bind({addEventListener:(_,fn)=>click=fn},client,ctx,()=>true);
+  await click();
+  child.closed=true;
+- assert.equal(opened,'https://framycb-008991.github.io/mecuzi-farm-tcms3/');
++ assert.equal(opened,'https://framycb-008991.github.io/FARM_SYSTEM/dashboard/');
+  assert.equal(typeof receive,'function');
+  swap=true;
+  await assert.rejects(farm.call(client,ctx,'points.read'));
