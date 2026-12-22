@@ -39,9 +39,11 @@ async function write(operation,payload){
   const result=await call(operation,payload);
   if(current!==session||epoch!==generation||closed)return deny();
   const r=result?.record;
-  if(!r||r.id!==payload.id||!Number.isSafeInteger(r.version)||r.version<1||r.syncStatus!=='synced'||!['pending_review','approved','flagged'].includes(r.reviewStatus))return failure();
-  if(operation==='dashboard.record.review'&&(r.version!==payload.expectedVersion+1||r.reviewStatus!==payload.decision))return failure();
-  if(operation==='dashboard.record.submit'&&(payload.collection==='fieldReports'?r.technicianId!==session.sub||r.fieldId!==payload.fieldId:r.submittedBy!==session.sub||r.formId!==payload.formId))return failure();
+  if(!r||r.id!==payload.id||!Number.isSafeInteger(r.version)||r.version<1||r.syncStatus!=='synced')return failure();
+  const isUnit=!!global.TCMSUnitSchema?.[payload.collection];
+  if(!isUnit&&!['pending_review','approved','flagged'].includes(r.reviewStatus))return failure();
+  if(operation==='dashboard.record.review'&&(r.version!==payload.expectedVersion+1||(isUnit?r.status:r.reviewStatus)!==payload.decision))return failure();
+  if(operation==='dashboard.record.submit'&&(isUnit?r.createdBy!==session.sub:payload.collection==='fieldReports'?r.technicianId!==session.sub||r.fieldId!==payload.fieldId:r.submittedBy!==session.sub||r.formId!==payload.formId))return failure();
   const row=clean(r),rows=store[payload.collection],index=rows.findIndex(x=>x.id===row.id);
   if(index<0)rows.unshift(row);else rows[index]=row;
   return {ok:true,status:200,data:row};
@@ -71,7 +73,10 @@ async function gis(operation,payload={}){
  if(current!==session||epoch!==generation||closed||!result||result.error)throw Error('access denied');
  return result;
 }
-const api={ROLES,createFieldReport,submitOpsEntry,reviewFieldReport:(_,id,d)=>review("fieldReports",id,d),reviewOpsSubmission:(_,id,d)=>review("opsEntries",id,d),async verifyAccessToken(){try{const claims=await snapshot(current?.role);return {ok:true,status:200,claims}}catch{clear();return deny()}},async logout(){lock();return {ok:true}},async listUnitRecords(_,entity){return read(entityMap[entity])},async listOpsSubmissions(){return read('opsEntries')},async listFields(){return read('fields')},async listEmployees(){return read('employees')},async listAuditLogs(){return read('auditLogs')},async getReportsSummary(){return read('yieldData')},async getReportsTrends(){return read('yieldData')},async listClimateAlerts(){return read('climateAlerts')},async listClimateThresholds(){return read('climateAlertThresholds')},async getReviewQueue(){return read('fieldReports')}};
+function unitAllowed(collection){const def=global.TCMSUnitSchema?.[collection],role=current?.role;return !!def&&current.collections.includes(collection)&&(role==='admin_manager'||global.ADMIN_OPS_UNIT_LEAD_ROLE[def.unit]===role)}
+function createUnitRecord(_,entity,record){const collection=entityMap[entity];if(!current||!unitAllowed(collection)||!record||!UUID.test(record.id)||!record.data||typeof record.data!=='object')return deny();return write('dashboard.record.submit',{collection,id:record.id,data:record.data})}
+function reviewUnitRecord(_,entity,id,decision){const collection=entityMap[entity],row=store[collection]?.find(r=>r.id===id);if(!current||!unitAllowed(collection)||!global.TCMSUnitSchema[collection]?.review||!row||row.createdBy===current.sub||row.status!=='v.pendente'||!Number.isSafeInteger(row.version)||!['v.aprovado','v.rejeitado'].includes(decision))return deny();return write('dashboard.record.review',{collection,id,decision,expectedVersion:row.version})}
+const api={ROLES,createUnitRecord,reviewUnitRecord,createFieldReport,submitOpsEntry,reviewFieldReport:(_,id,d)=>review("fieldReports",id,d),reviewOpsSubmission:(_,id,d)=>review("opsEntries",id,d),async verifyAccessToken(){try{const claims=await snapshot(current?.role);return {ok:true,status:200,claims}}catch{clear();return deny()}},async logout(){lock();return {ok:true}},async listUnitRecords(_,entity){return read(entityMap[entity])},async listOpsSubmissions(){return read('opsEntries')},async listFields(){return read('fields')},async listEmployees(){return read('employees')},async listAuditLogs(){return read('auditLogs')},async getReportsSummary(){return read('yieldData')},async getReportsTrends(){return read('yieldData')},async listClimateAlerts(){return read('climateAlerts')},async listClimateThresholds(){return read('climateAlertThresholds')},async getReviewQueue(){return read('fieldReports')}};
 global.MockAPI=new Proxy(api,{get(t,k){if(Object.hasOwn(t,k))return t[k];return async()=>deny()}});
 global.TCMSDashboard=Object.freeze({snapshot,clear,lock,gis,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
 })(window);

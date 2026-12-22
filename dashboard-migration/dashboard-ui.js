@@ -16,7 +16,7 @@ const byId=id=>document.getElementById(id);
 function note(el,text){if(el){el.replaceChildren();const p=document.createElement('p');p.className='migration-note';p.textContent=text;el.append(p)}}
 const disabled=()=>showToast(copy().unavailable,'warning');
 const originalRender=renderDataForRole,originalSwitch=switchRole,originalTab=switchTab;
-const originalLocale=()=>{const l=copy();for(const [id,val] of [['authStepTitle',l.title],['securePortalText',l.detail],['securePortalLink',l.portal],['migrationBanner',TCMSDashboard.session?.truncated?l.truncated:l.read],['ownerRoleLabel',l.role]]){const e=byId(id);if(e)e.textContent=val}formLabels()};
+const originalLocale=()=>{const l=copy();for(const [id,val] of [['authStepTitle',l.title],['securePortalText',l.detail],['securePortalLink',l.portal],['migrationBanner',TCMSDashboard.session?.truncated?l.truncated:l.read],['ownerRoleLabel',l.role]]){const e=byId(id);if(e)e.textContent=val}formLabels();const exp=document.querySelector("[onclick=\"exportOpsReport('xlsx')\"]");if(exp){exp.removeAttribute("data-i18n");exp.textContent="CSV"}const pdf=document.querySelector("[onclick=\"exportOpsReport('pdf')\"]");if(pdf)pdf.disabled=true};
 openAuthModal=()=>{byId('authModalBackdrop')?.classList.add('open');originalLocale()};
 closeAuthModal=()=>{if(TCMSDashboard.session)byId('authModalBackdrop')?.classList.remove('open')};
 guardRoleInterface=role=>TCMSDashboard.session?.role===role?role:TCMSDashboard.session?.role||null;
@@ -40,7 +40,7 @@ window.addEventListener('tcms-dashboard-cleared',()=>{if(hadAuthenticated){const
 function applySession(claims){AppState.claims=claims;AppState.accessToken=claims;AppState.currentUser={name:claims.name,employeeNumber:claims.sub,role:claims.role};hadAuthenticated=true;document.body.classList.add('authenticated');closeAuthModal();updateAccountUi();originalLocale();routeToRoleDashboard(claims.role);
  const selector=byId('ownerRoleSelect'),wrap=byId('ownerRoleWrap');if(selector&&wrap){wrap.hidden=!claims.ownerKind;selector.replaceChildren();for(const role of claims.roles){const option=document.createElement('option');option.value=role;option.textContent=t('roles.'+role);selector.append(option)}selector.value=claims.role}
  // The original write and export controls remain visible for migration QA but cannot perform the old mock actions.
- document.querySelectorAll('.app-layout button, .app-layout input[type=submit]').forEach(b=>{const action=b.getAttribute('onclick')||'';if((b.type==='submit'&&b.form&&claims.ownerKind)||/^(export|reviewOpsRecord|resetEmployee|showProvision|saveClimate|triggerBatch|openFire|simulateCamera|submitOps|toggleOffline)/.test(action)){b.disabled=true;b.title=copy().unavailable}});
+ document.querySelectorAll('.app-layout button, .app-layout input[type=submit]').forEach(b=>{const action=b.getAttribute('onclick')||'';if((b.type==='submit'&&b.form&&claims.ownerKind)||/^(export(?!OpsReport)|resetEmployee|showProvision|saveClimate|triggerBatch|openFire|simulateCamera|submitOps|toggleOffline)/.test(action)){b.disabled=true;b.title=copy().unavailable}});
 }
 restoreSession=async()=>{openAuthModal();if(!TCMSDashboard.hasPortal)return;const msg=byId('securePortalText');if(msg)msg.textContent=copy().loading;try{applySession(await TCMSDashboard.snapshot())}catch{lockUi()}};
 logout=()=>{TCMSDashboard.lock();location.replace('../')};handleAuthSubmitStep1=disabled;loadDemoAccounts=async()=>{};toggleOfflineMode=disabled;openCopilot=disabled;sendCopilotPrompt=disabled;
@@ -65,7 +65,62 @@ async function reviewRecord(method,id,decision,after){if(inFlight)return;const s
 approveReport=id=>reviewRecord(MockAPI.reviewFieldReport,id,'approved',renderPmReviewQueue);
 flagReport=id=>reviewRecord(MockAPI.reviewFieldReport,id,'flagged',renderPmReviewQueue);
 reviewOpsEntry=(id,decision,section)=>reviewRecord(MockAPI.reviewOpsSubmission,id,decision,()=>renderOpsSection(section,{operations:'opsOperationsContent',hr_services:'opsHrContent'}[section],AppState.currentRole));
-const blocked=['resetEmployeePin','showProvisionEmployeeModal','triggerBatchSync','reviewOpsRecord','exportOpsTable','exportOpsQueue','exportOpsOverview','exportOpsReport','exportCSVReport','exportPDFReport','exportCouncilBriefing','exportCouncilBriefingPdf','saveClimateThreshold','acknowledgeClimateAlert','openFireReportModal','simulateCameraCapture','generateOpsReport','syncOpsEntries','triggerOpsSync'];
+// Add record intake at the original unit tables. No payment execution, payroll or stock posting.
+const unitText=(en,pt,zh)=>currentLocale==='pt-MZ'?pt:currentLocale==='zh-TW'?zh:en;
+const unitStatuses=['v.em_curso','v.excedido','v.desvio_15','v.pago','v.pendente','v.conforme','v.divergencia','v.submetido','v.pronto','v.rascunho','v.ok','v.stock_baixo','v.distribuido','v.concluido','v.secagem','v.rececao_triagem','v.armazenado','v.normal','v.anomalia_120','v.encaminhado','v.envio_mensal','v.agendado','v.servido','v.repor_breve','v.parcial'];
+const oldOpsSection=renderOpsSection;
+renderOpsSection=async(section,containerId,role)=>{
+ const session=TCMSDashboard.session;if(!session||session.role!==role)return;
+ await oldOpsSection(section,containerId,role);
+ if(TCMSDashboard.session!==session)return;
+ const container=byId(containerId),cards=container?.querySelectorAll(':scope > .card')||[];
+ for(const [index,view] of OPS_SECTIONS[section].entries()){
+  const col=unitCollectionName(view.entity),definition=TCMSUnitSchema[col],card=cards[index];
+  if(!definition||!card||!session.collections.includes(col)||role!=='admin_manager'&&ADMIN_OPS_UNIT_LEAD_ROLE[section]!==role)continue;
+  const panel=document.createElement('details'),summary=document.createElement('summary');summary.textContent=unitText('Add verified record','Adicionar registo','新增紀錄');panel.className='unit-add-record';panel.append(summary);
+  const form=document.createElement('form');form.dataset.unitForm='1';form.className='map-meta-form';const controls={};
+  for(const [key,type] of Object.entries(definition.fields)){
+   const label=document.createElement('label');label.className='form-label';label.textContent=t(view.cols.find(c=>c.f===key)?.h||key);
+   const values=type==='status'?unitStatuses:type==='movement'?['v.entrada','v.saida']:type==='priority'?['v.baixa','v.media','v.alta']:null;
+   const input=document.createElement(values?'select':'input');input.className='form-control';input.required=true;
+   if(values){for(const val of values){const option=document.createElement('option');option.value=val;option.textContent=t(val);input.append(option)}}
+   else if(['money','number','integer','percent'].includes(type)){input.type='number';input.min='0';input.max=type==='percent'?'100':'1000000000';input.step=type==='integer'?'1':type==='money'?'0.01':'any'}
+   else{input.type=type==='month'?'month':type==='date'?'date':'text';input.maxLength=500}
+   label.append(input);form.append(label);controls[key]=[input,type];
+  }
+  const button=document.createElement('button');button.type='submit';button.className='btn btn-primary';button.textContent=wcopy().save;form.append(button);
+  form.addEventListener('submit',async e=>{e.preventDefault();if(inFlight||TCMSDashboard.session!==session||!form.reportValidity())return;
+   const data={};for(const [key,[input,type]] of Object.entries(controls))data[key]=['money','number','integer','percent'].includes(type)?Number(input.value):input.value.trim();
+   const [key,id]=requestId({collection:col,data});inFlight=true;button.disabled=true;
+   try{const res=await MockAPI.createUnitRecord(null,view.entity,{id,data});if(TCMSDashboard.session!==session)return;if(!res.ok){showToast(wcopy().uncertain,'warning');return}retryIds.delete(key);showToast(wcopy().saved,'success');await renderOpsSection(section,containerId,role)}finally{inFlight=false;button.disabled=false}
+  });panel.append(form);card.append(panel);
+ }
+};
+reviewOpsRecord=(entity,id,decision,section)=>reviewRecord((_,rid,d)=>MockAPI.reviewUnitRecord(null,entity,rid,d),id,decision,()=>renderOpsSection(section,{finance:'opsFinanceContent',operations:'opsOperationsContent',hr_services:'opsHrContent'}[section],AppState.currentRole));
+
+// Only the complete, currently authorized snapshot can support a report. Exclude wellbeing and first-aid data.
+function reportDate(row){const date=row.date||row.generatedAt||row.period||row.updatedAt;return typeof date==='string'&&/^\d{4}-\d{2}(-\d{2})?/.test(date)?date.slice(0,10):null}
+generateOpsReport=()=>{
+ const session=TCMSDashboard.session;if(session?.role!=='admin_manager'||session.truncated){disabled();return}
+ const from=byId('opsReportFrom').value,to=byId('opsReportTo').value,period=byId('opsReportPeriod').value,section=byId('opsReportSection').value;
+ if(!from||!to||from>to){showToast(unitText('Select a valid start and end date.','Seleccione datas de início e fim válidas.','請選擇有效的起訖日期。'),'warning');return}
+ const sections=section==='all'?['finance','operations','hr_services']:[section];const report={period,from,to,sections:{}};
+ let undated=0;for(const unit of sections){report.sections[unit]={};for(const view of OPS_SECTIONS[unit]||[]){
+  if(['wellbeing_note','first_aid_log'].includes(view.entity))continue;const col=unitCollectionName(view.entity);if(!session.collections.includes(col))continue;
+  const rows=MECUZI_DATA[col]||[];let count=0;for(const r of rows){const d=reportDate(r);if(!d){undated++;continue}if(d.length===7?d>=from.slice(0,7)&&d<=to.slice(0,7):d>=from&&d<=to)count++}
+  report.sections[unit][view.entity]={count};
+ }}
+ AppState.lastOpsReport=report;renderOpsReportResults(report);const noteEl=document.createElement('p');noteEl.className='migration-note';noteEl.textContent=unitText('Verified record counts only. Undated records excluded: ','Contagem de registos verificados. Sem data, excluídos: ','僅統計已驗證紀錄。排除無日期紀錄：')+undated;byId('opsReportResults').prepend(noteEl);showToast(t('ops.report_generated'),'success')
+};
+exportOpsReport=fmt=>{
+ if(TCMSDashboard.session?.role!=='admin_manager'||!AppState.lastOpsReport||TCMSDashboard.session.truncated){disabled();return}
+ if(fmt!=='xlsx'){disabled();return}
+ const report=AppState.lastOpsReport;
+ const csv=v=>'"'+String(v).replace(/"/g,'""')+'"';const rows=[['Unit','Record type','Count'],...Object.entries(report.sections).flatMap(([unit,items])=>Object.entries(items).map(([entity,a])=>[unit,entity,a.count]))];
+ const url=URL.createObjectURL(new Blob([rows.map(r=>r.map(csv).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='farm-report-'+report.from+'-'+report.to+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+};
+window.addEventListener('tcms-dashboard-cleared',()=>{AppState.lastOpsReport=null});
+const blocked=['resetEmployeePin','showProvisionEmployeeModal','triggerBatchSync','exportOpsTable','exportOpsQueue','exportOpsOverview','exportCSVReport','exportPDFReport','exportCouncilBriefing','exportCouncilBriefingPdf','saveClimateThreshold','acknowledgeClimateAlert','openFireReportModal','simulateCameraCapture','syncOpsEntries','triggerOpsSync'];
 for(const name of blocked)if(typeof window[name]==='function')window[name]=function(e){e?.preventDefault?.();disabled()};
-document.addEventListener('DOMContentLoaded',()=>{originalLocale();byId('ownerRoleSelect')?.addEventListener('change',async e=>{const role=e.target.value;if(!TCMSDashboard.session?.ownerKind||!TCMSDashboard.session.roles.includes(role))return;document.body.classList.remove('authenticated');FarmMap?.clear?.();try{applySession(await TCMSDashboard.snapshot(role))}catch{TCMSDashboard.clear()}});byId('secureRetry')?.addEventListener('click',restoreSession);const lang=byId('langSelect');lang?.addEventListener('change',originalLocale);const locked=byId('lockedLanguage');if(locked){locked.value=currentLocale;locked.addEventListener('change',e=>{setLocale(e.target.value);if(lang)lang.value=currentLocale;originalLocale()})}document.addEventListener('submit',e=>{if(e.target.id==='ftReportForm'||e.target.closest('#opsEntryFormContent'))return;e.preventDefault();e.stopImmediatePropagation();disabled()},true)});
+document.addEventListener('DOMContentLoaded',()=>{originalLocale();byId('ownerRoleSelect')?.addEventListener('change',async e=>{const role=e.target.value;if(!TCMSDashboard.session?.ownerKind||!TCMSDashboard.session.roles.includes(role))return;document.body.classList.remove('authenticated');FarmMap?.clear?.();AppState.lastOpsReport=null;byId('opsReportResults')?.replaceChildren();try{applySession(await TCMSDashboard.snapshot(role))}catch{TCMSDashboard.clear()}});byId('secureRetry')?.addEventListener('click',restoreSession);const lang=byId('langSelect');lang?.addEventListener('change',originalLocale);const locked=byId('lockedLanguage');if(locked){locked.value=currentLocale;locked.addEventListener('change',e=>{setLocale(e.target.value);if(lang)lang.value=currentLocale;originalLocale()})}document.addEventListener('submit',e=>{if(e.target.id==='ftReportForm'||e.target.closest('#opsEntryFormContent')||e.target.matches('[data-unit-form]'))return;e.preventDefault();e.stopImmediatePropagation();disabled()},true)});
 })();
