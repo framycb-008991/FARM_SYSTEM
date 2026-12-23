@@ -42,7 +42,7 @@ try{
   if(u.origin!==origin||!u.pathname.startsWith('/FARM_SYSTEM/'))return r.abort();
   if(u.pathname.startsWith('/FARM_SYSTEM/owner-dashboard/')){
    const f=u.pathname.slice('/FARM_SYSTEM/owner-dashboard/'.length)||'index.html',p=path.resolve(out,f);if(!p.startsWith(out+path.sep)||!fs.existsSync(p))return r.fulfill({status:404});
-   return r.fulfill({contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':f.endsWith('.png')?'image/png':'text/html',body:fs.readFileSync(p)});
+   return r.fulfill({contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':f.endsWith('.png')?'image/png':f.endsWith('.jpg')?'image/jpeg':'text/html',body:fs.readFileSync(p)});
   }
   const f=u.pathname.slice('/FARM_SYSTEM/'.length)||'index.html',p=path.resolve(docs,f);
   if(!p.startsWith(docs+path.sep)||!fs.existsSync(p))return r.fulfill({status:404});
@@ -54,10 +54,14 @@ try{
  await page.locator('#dashboardLaunch').waitFor({state:'visible'});const popupPromise=page.waitForEvent('popup');await page.locator('#dashboardLaunch').click();const popup=await popupPromise;
  const errors=[];popup.on('pageerror',e=>errors.push(e.message));await popup.waitForSelector('body.authenticated',{timeout:15000});
  assert(await popup.locator('#ownerRoleWrap').isVisible());
+ assert(await popup.locator('#roleHeroBanner #ownerRoleSelect').isVisible());
+ assert(!await popup.locator('#roleLabelPill').isVisible(),'owner role is presented once');
+ assert.equal(await popup.locator('.brand-app-name').innerText(),'TCMS3 — Farm Management');
+ assert(await popup.locator('#openCopilotBtn').isDisabled());
  const design=await popup.evaluate(()=>({primary:getComputedStyle(document.documentElement).getPropertyValue('--color-primary-dark').trim(),font:getComputedStyle(document.body).fontFamily,sidebar:getComputedStyle(document.documentElement).getPropertyValue('--sidebar-width').trim()}));
  assert.equal(design.primary.toUpperCase(),'#0D3600','brand palette must survive the build');assert.match(design.font,/Poppins/,'body must use the farm design system');assert.equal(design.sidebar,'250px','desktop sidebar design token must survive the build');
  for(const role of roles){await popup.locator('#ownerRoleSelect').selectOption(role);await popup.waitForFunction(r=>TCMSDashboard.session?.role===r&&document.body.classList.contains('authenticated'),role,{timeout:15000});assert(await popup.locator('#interface_'+map[role]).isVisible(),role);console.log('PASS independent owner role',role)}
- for(const locale of ['pt-MZ','zh-TW','en-GB']){await popup.locator('#langSelect').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}))},locale);assert.equal(await popup.evaluate(()=>currentLocale),locale)}
+ for(const locale of ['pt-MZ','zh-TW','en-GB']){await popup.locator('#langSelect').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}))},locale);assert.equal(await popup.evaluate(()=>currentLocale),locale);assert.equal(await popup.locator('#ownerRoleSelect').evaluate(e=>e.selectedOptions[0].textContent),await popup.evaluate(()=>t('roles.'+TCMSDashboard.session.role)))}
  await popup.locator('#ownerRoleSelect').selectOption('production_manager');await popup.waitForFunction(()=>TCMSDashboard.session?.role==='production_manager'&&document.body.classList.contains('authenticated'));
  // Live UI uses only the synthetic broker in this test; no production writes.
  await popup.locator('#ownerRoleSelect').selectOption('farm_technician');await popup.waitForFunction(()=>TCMSDashboard.session?.role==='farm_technician'&&document.body.classList.contains('authenticated'));
