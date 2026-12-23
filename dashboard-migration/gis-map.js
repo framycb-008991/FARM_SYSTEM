@@ -51,7 +51,7 @@
   /* --- Shared rendering ----------------------------------------------------- */
   function popupHtml(plot) {
     const c=plot.crop||{}, el=document.createElement('div');
-    for(const v of [plot.name,t('map.popup_crop')+': '+(c.cropType?t(c.cropType):'—')+(c.variety?' ('+c.variety+')':''),t('map.popup_stage')+': '+(c.stage?t(c.stage):'—'),t('map.popup_area')+': '+Number(plot.areaHectares).toFixed(2)+' ha',t('map.popup_status')+': '+t('map.status_'+String(plot.status).replace('-','_'))]){
+    for(const v of [plot.name,t('map.popup_crop')+': '+(c.cropType?t(c.cropType):'—')+(c.variety?' ('+c.variety+')':''),t('map.popup_stage')+': '+(c.stage?t(c.stage):'—'),t('map.popup_area')+': '+Number(plot.areaHectares).toFixed(2)+' ha',t('map.popup_status')+': '+(plot.status==='active'?msg('Active / mapped','Activo / mapeado','已啟用／繪製'):t('map.status_'+String(plot.status).replace('-','_')))]){
       const line=document.createElement('div');line.textContent=v;el.append(line)
     }return el;
   }
@@ -129,19 +129,17 @@
   }
 
   function editorFormHtml() {
-    const cropOptions = ['crops.caju_dwarf', 'crops.caju_cowpea', 'crops.caju_clone', 'crops.vegetables', 'crops.caju_mixed', 'crops.green_manure', 'crops.cowpea_maize', 'crops.cowpea_b']
-      .map(k => `<option value="${k}">${t(k)}</option>`).join('');
     const stageOptions = ['stages.vegetative', 'stages.flowering_maturing', 'stages.fruit_ripening', 'stages.staggered_harvest', 'stages.pruning_health', 'stages.harrowing_contouring']
       .map(k => `<option value="${k}">${t(k)}</option>`).join('');
-    const statusOptions = ['on-track', 'attention-needed', 'fallow', 'harvest']
-      .map(s => `<option value="${s}">${t('map.status_' + s.replace('-', '_'))}</option>`).join('');
+    const statusOptions = ['active', 'on-track', 'attention-needed', 'fallow', 'harvest']
+      .map(s => `<option value="${s}">${s==='active'?msg('Active / mapped','Activo / mapeado','已啟用／繪製'):t('map.status_' + s.replace('-', '_'))}</option>`).join('');
     return `
       <div class="map-meta-form"><select class="form-control" data-map-field="point" aria-label="Production point"></select>
         <input type="text" class="form-control" data-map-field="name" placeholder="${t('map.f_name')}" required>
-        <select class="form-control" data-map-field="cropType">${cropOptions}</select>
+        <input type="text" class="form-control" data-map-field="cropType" maxlength="150" placeholder="${msg('Crop name (optional)','Cultura (opcional)','作物名稱（選填）')}" aria-label="${msg('Crop name','Cultura','作物名稱')}">
         <input type="text" class="form-control" data-map-field="variety" placeholder="${t('map.f_variety')}">
         <input type="date" class="form-control" data-map-field="plantingDate" title="${t('map.f_planting_date')}">
-        <select class="form-control" data-map-field="stage">${stageOptions}</select>
+        <select class="form-control" data-map-field="stage"><option value="">${msg('Stage not recorded','Fase não registada','未登記階段')}</option>${stageOptions}</select>
         <select class="form-control" data-map-field="status">${statusOptions}</select>
         <button type="button" class="btn btn-primary btn-sm" data-map-action="save">${t('map.btn_save_plot')}</button>
       </div>`;
@@ -247,11 +245,11 @@
       refreshCapture();
       field('name').value = plot.name;
       if (plot.crop) {
-        field('cropType').value = plot.crop.cropType || field('cropType').value;
+        field('cropType').value = plot.crop.cropType || '';
         field('variety').value = plot.crop.variety || '';
         field('plantingDate').value = plot.crop.plantingDate ? String(plot.crop.plantingDate).slice(0, 10) : '';
-        field('stage').value = plot.crop.stage || field('stage').value;
-      }
+        field('stage').value = plot.crop.stage || '';
+      }else{for(const key of ['cropType','variety','plantingDate','stage'])field(key).value=''}
       field('status').value = plot.status;
       showToast(t('map.editing'), 'navy');
     }
@@ -262,12 +260,13 @@
       const name = field('name').value.trim();
       if (!name) { showToast(t('map.f_name'), 'error'); return; }
       const crop = {
-        cropType: field('cropType').value,
+        cropType: field('cropType').value.trim(),
         variety: field('variety').value.trim(),
         plantingDate: field('plantingDate').value || null,
         stage: field('stage').value
       };
-      const payload = { name, geometry: built.geometry, status: field('status').value, crop };
+      if(!crop.cropType&&(crop.variety||crop.plantingDate||crop.stage)){showToast(msg('Enter the crop name before adding crop details.','Introduza o nome da cultura antes de adicionar os detalhes.','請先輸入作物名稱。'),'warning');return;}
+      const payload = { name, geometry: built.geometry, status: field('status').value, ...(crop.cropType?{crop}:{}) };
 
       if(ed.busy||TCMSDashboard.session!==boundSession||!ed.pointIds.includes(field('point').value))return;
       payload.productionPointId=field('point').value;
@@ -278,7 +277,7 @@
       try{
         const result=await TCMSDashboard.gis(operation,payload);
         if(TCMSDashboard.session!==boundSession||!validPlot(result.plot)||result.plot.id!==payload.id||result.plot.productionPointId!==payload.productionPointId||result.plot.version!==(operation==='plots.create'?1:payload.expectedVersion+1))throw Error('unconfirmed');
-        showToast(t(operation==='plots.create'?'status.synced':'map.plot_updated'),'success');
+        showToast(msg('Plot saved. Refresh verified records to see it in production and reporting.','Talhão guardado. Actualize os registos verificados para o ver nos painéis.','地塊已儲存。刷新已驗證紀錄以查看生產與報告資料。'),'success');
         ed.drawing=null;ed.latlngs=[];ed.editingPlotId=null;ed.version=null;ed.retry=null;field('point').disabled=false;refreshCapture();
         await renderPlots(inst,loadForEdit);
       }catch{if(TCMSDashboard.session===boundSession)showToast(unavailable(),'warning')}
