@@ -11,8 +11,12 @@ zh:{language:'語言',heading:'農場管理員',intro:'僅限獨立模組擁有�
 Object.assign(copy.en,{password:'Password (if already set)',passwordLogin:'Sign in with password',setupHeading:'Set your administrator password',setupInfo:'Choose a unique password of at least 16 characters. This option is available after verified email sign-in.',newPassword:'New password',confirmPassword:'Confirm password',savePassword:'Save password',passwordRequired:'Enter your password or request an email sign-in link.',mismatch:'Passwords must match and contain at least 16 characters.',passwordError:'Password could not be saved. Your session may need a fresh email sign-in.',passwordSet:'Password saved. Sign in again using your new password.',loginError:'Sign-in failed. Check your email and password, or request a new email link.'});
 Object.assign(copy.pt,{password:'Palavra-passe (se já definida)',passwordLogin:'Entrar com palavra-passe',setupHeading:'Definir palavra-passe do administrador',setupInfo:'Escolha uma palavra-passe única com pelo menos 16 caracteres, após entrada verificada por email.',newPassword:'Nova palavra-passe',confirmPassword:'Confirmar palavra-passe',savePassword:'Guardar palavra-passe',passwordRequired:'Introduza a palavra-passe ou solicite ligação por email.',mismatch:'As palavras-passe devem coincidir e ter pelo menos 16 caracteres.',passwordError:'Não foi possível guardar. Poderá ser necessário um novo acesso por email.',passwordSet:'Palavra-passe guardada. Entre novamente com a nova palavra-passe.',loginError:'Não foi possível entrar. Verifique o email e a palavra-passe ou solicite ligação por email.'});
 Object.assign(copy.zh,{password:'密碼（如已設定）',passwordLogin:'使用密碼登入',setupHeading:'設定管理員密碼',setupInfo:'請選擇至少 16 個字元的獨立密碼，此功能僅於電子郵件驗證後開放。',newPassword:'新密碼',confirmPassword:'確認密碼',savePassword:'儲存密碼',passwordRequired:'請輸入密碼或申請電子郵件登入連結。',mismatch:'密碼須相同，且至少 16 個字元。',passwordError:'無法儲存密碼，可能需要重新透過電子郵件驗證。',passwordSet:'密碼已儲存。請使用新密碼重新登入。',loginError:'登入失敗。請確認電子郵件與密碼，或申請新的登入連結。'});
+
+Object.assign(copy.en,{dashboardCheck:'Test dashboard access',dashboardChecking:'Testing the original dashboard authorization…',dashboardPassed:'Dashboard access check passed: 12 original role views authorized. Full dashboards are not yet active.',dashboardFailed:'Dashboard access check failed. Sign in again or contact the module administrator.'});
+Object.assign(copy.pt,{dashboardCheck:'Testar acesso aos painéis',dashboardChecking:'A testar a autorização dos painéis originais…',dashboardPassed:'Teste de acesso concluído: 12 perfis originais autorizados. Os painéis completos ainda não estão ativos.',dashboardFailed:'O teste falhou. Entre novamente ou contacte o administrador do módulo.'});
+Object.assign(copy.zh,{dashboardCheck:'測試儀表板存取',dashboardChecking:'正在測試原有儀表板的授權…',dashboardPassed:'儀表板存取測試通過：已授權 12 個原有角色介面。完整儀表板尚未啟用。',dashboardFailed:'儀表板存取測試失敗。請重新登入或聯絡模組管理員。'});
 const by=id=>document.getElementById(id);let lang='en',status='ready',token=null,generation=0,setupAllowed=false;
-function render(){const t=copy[lang];document.documentElement.lang=lang==='zh'?'zh-Hant':lang;document.querySelectorAll('[data-copy]').forEach(el=>el.textContent=t[el.dataset.copy]);by('ownerStatus').textContent=t[status];by('ownerForm').hidden=status==='checking'||!!token;by('setupPassword').hidden=!token||!setupAllowed;by('signOut').hidden=!token;}
+function render(){const t=copy[lang];document.documentElement.lang=lang==='zh'?'zh-Hant':lang;document.querySelectorAll('[data-copy]').forEach(el=>el.textContent=t[el.dataset.copy]);by('ownerStatus').textContent=t[status];by('ownerForm').hidden=status==='checking'||!!token;by('setupPassword').hidden=!token||!setupAllowed;by('signOut').hidden=!token;by('dashboardCheck').hidden=!token;}
 function set(s){status=s;render();}
 by('ownerLanguage').addEventListener('change',e=>{if(Object.hasOwn(copy,e.target.value)){lang=e.target.value;render();}});
 async function verify(access,allowSetup=false){
@@ -62,6 +66,16 @@ by('setupPassword').addEventListener('submit',async e=>{
   // Best-effort revoke the onboarding session; never persist or print either credential.
   try{await fetch(BASE+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});}catch{}
  }catch{if(check===generation)set('passwordError');}finally{by('savePassword').disabled=false;}
+});
+by('dashboardCheck').addEventListener('click',async()=>{
+ const active=token,check=generation;if(!active||by('dashboardCheck').disabled)return;
+ by('dashboardCheck').disabled=true;set('dashboardChecking');
+ try{
+  const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body:JSON.stringify({operation:'dashboard.check'}),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
+  const result=await r.json();if(check!==generation||active!==token)return;
+  if(!r.ok||result.module!=='TCMS3'||result.ownerKind!=='module_owner'||result.verified!==true||result.dashboardReady!==true||result.roleCount!==12)throw Error();
+  set('dashboardPassed');
+ }catch{if(check===generation&&token===active)set('dashboardFailed');}finally{by('dashboardCheck').disabled=false;}
 });
 by('signOut').addEventListener('click',async()=>{const active=token;token=null;setupAllowed=false;generation++;set('signedOut');if(active)try{await fetch(BASE+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});}catch{}});
 window.addEventListener('pagehide',()=>{token=null;setupAllowed=false;generation++;set('ready');});window.addEventListener('pageshow',e=>{if(e.persisted){token=null;setupAllowed=false;generation++;set('ready');}});
