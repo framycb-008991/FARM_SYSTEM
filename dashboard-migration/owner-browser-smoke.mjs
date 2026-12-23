@@ -10,6 +10,23 @@ const roles=['top_management','farm_technician','production_manager','administra
 const map={top_management:'top_management',farm_technician:'farm_technician',production_manager:'production_manager',administrator:'administrator',admin_manager:'admin_ops',finance_compliance_lead:'admin_ops',operations_support_lead:'admin_ops',hr_facility_lead:'admin_ops',driver:'ops_entry',warehouse_assistant:'ops_entry',cook:'ops_entry',cleaning_assistant:'ops_entry'};
 const actor='123e4567-e89b-42d3-a456-426614174000',point='123e4567-e89b-42d3-a456-426614174009';
 const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
+// Native-zoom regression: a compact desktop viewport must show the whole
+// entry flow. Buttons share one centered row at desktop width; wrap on mobile.
+async function assertEntryFit(page,selector,expectedCount,oneRow=true){
+ const layout=await page.evaluate(sel=>{
+  const group=document.querySelector(sel),bounds=group.getBoundingClientRect();
+  const actions=[...group.children].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect());
+  return {viewport:[innerWidth,innerHeight],document:[document.documentElement.scrollWidth,document.documentElement.scrollHeight],
+   footer:document.querySelector('footer').getBoundingClientRect().bottom,count:actions.length,
+   rows:actions.map(e=>Math.round(e.top)),center:Math.abs((Math.min(...actions.map(e=>e.left))+Math.max(...actions.map(e=>e.right)))/2-(bounds.left+bounds.right)/2),
+   justify:getComputedStyle(group).justifyContent,zoom:getComputedStyle(document.documentElement).zoom};
+ },selector);
+ assert.equal(layout.count,expectedCount,JSON.stringify(layout));
+ assert(layout.document[0]<=layout.viewport[0]+2,JSON.stringify(layout));
+ assert(layout.document[1]<=layout.viewport[1]+2&&layout.footer<=layout.viewport[1]+2,JSON.stringify(layout));
+ assert.equal(layout.justify,'center');assert(['1','normal'].includes(layout.zoom));
+ if(oneRow){assert(Math.max(...layout.rows)-Math.min(...layout.rows)<=2,JSON.stringify(layout));assert(layout.center<=3,JSON.stringify(layout));}
+}
 const ctx=await browser.newContext({viewport:{width:1366,height:800}});let calls=[],plots=[],signedIn=false,ledger=[],cycleRecords=[],harvestReports=[],changes=[],weather=[],files=new Map();const stock={id:'123e4567-e89b-42d3-a456-426614174021',item:'Synthetic inventory',category:'Synthetic',unit:'kg',quantity:10,threshold:3,status:'v.ok',version:1};const expires=new Date(Date.now()+3600000).toISOString(),mode={standaloneActive:true,standaloneExpiresAt:expires,standaloneMode:'until_portal_integration'};
 try{
  await ctx.route('**/*',async r=>{
@@ -50,8 +67,16 @@ try{
  });
  const locked=await ctx.newPage();await locked.goto(dash);await locked.locator('#authModalBackdrop').waitFor({state:'visible'});assert.equal(await locked.locator('body.authenticated').count(),0);assert.equal(calls.length,0);await locked.close();
  const page=await ctx.newPage();await page.goto(owner);assert.equal(await page.locator('#dashboardLaunch').isVisible(),false);assert.equal(await page.locator('.brand strong').textContent(),'TCMS3 — Farm Management');assert.match(await page.locator('.welcome').evaluate(e=>getComputedStyle(e).backgroundImage),/farm-aerial\.jpg/);assert.equal(await page.locator('.brand-logo').evaluate(e=>e.complete&&e.naturalWidth>0),true);
+ await page.setViewportSize({width:1280,height:550});
+ for(const lang of ['en','pt','zh']){await page.locator('#ownerLanguage').selectOption(lang);await assertEntryFit(page,'#ownerActions',3)}
+ await page.locator('#ownerLanguage').selectOption('en');
+ await page.setViewportSize({width:390,height:844});await assertEntryFit(page,'#ownerActions',3,false);
+ const entry=await ctx.newPage();await entry.setViewportSize({width:1280,height:550});await entry.goto(root);
+ for(const lang of ['en','pt','zh']){await entry.locator('#language').selectOption(lang);await assertEntryFit(entry,'.actions',2)}
+ await entry.setViewportSize({width:390,height:844});await assertEntryFit(entry,'.actions',2,false);await entry.close();
+ await page.setViewportSize({width:1280,height:550});
  await page.locator('#ownerEmail').fill('synthetic@example.test');await page.locator('#ownerPassword').fill('synthetic-test-only-password');await page.locator('#passwordLogin').click();
- await page.locator('#dashboardLaunch').waitFor({state:'visible'});const popupPromise=page.waitForEvent('popup');await page.locator('#dashboardLaunch').click();const popup=await popupPromise;
+ await page.locator('#dashboardLaunch').waitFor({state:'visible'});await assertEntryFit(page,'#ownerActions',4);await page.setViewportSize({width:1366,height:800});const popupPromise=page.waitForEvent('popup');await page.locator('#dashboardLaunch').click();const popup=await popupPromise;
  const errors=[];popup.on('pageerror',e=>errors.push(e.message));await popup.waitForSelector('body.authenticated',{timeout:15000});
  assert(await popup.locator('#ownerRoleWrap').isVisible());
  assert(await popup.locator('#roleHeroBanner #ownerRoleSelect').isVisible());
@@ -93,7 +118,7 @@ try{
  assert(!popup.url().includes('synthetic-owner-session'));assert.deepEqual(errors,[]);
  await page.locator('#signOut').click();await page.locator('#ownerForm').waitFor({state:'visible'});assert.equal(await page.locator('#dashboardLaunch').isVisible(),false);
  await popup.waitForEvent('close',{timeout:5000}).catch(()=>assert(popup.isClosed()));
- console.log('PASS independent owner login, roles, synthetic GIS and procurement edits, languages, mobile, direct-route lock, logout');
+ console.log('PASS compact entry layout (1280x550 and mobile), independent owner login, roles, synthetic GIS and procurement edits, languages, mobile, direct-route lock, logout');
 }finally{await ctx.close();await browser.close()}
 
 

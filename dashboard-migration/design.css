@@ -138,3 +138,68 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible { 
   .alert-cards-grid { grid-template-columns:minmax(0,1fr); }
   .card { padding:12px; }
 }
+
+/* Native-zoom compact workspace. Keep data and controls readable and preserve
+   natural scrolling for GIS, expanded forms and populated record tables. */
+.app-main-content { gap:10px;padding:14px 18px 26px; }
+.role-hero-banner { min-height:96px;padding:16px 22px;border-radius:17px; }
+.hero-text-group h1 { font-size:clamp(20px,1.9vw,26px); }
+.hero-actions { justify-content:center;flex-wrap:wrap; }
+.card { padding:12px 15px;gap:9px; }
+.card-header { padding-bottom:8px;gap:8px; }
+.card-header>.card-title,.card-header>.card-title-group { flex:0 1 auto;min-width:0; }
+.card-header>div:has(>.btn),.card-header>div:has(>a.btn) {
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;
+}
+.stat-tile { padding:11px 13px;gap:4px; }
+.grid-cards-2,.grid-cards-3,.grid-cards-4 { gap:10px; }
+.form-grid-2 { gap:10px; }
+.form-control { min-height:34px;padding:5px 9px; }
+.custom-table th,.custom-table td { padding:7px 10px; }
+.btn { min-height:34px;max-width:100%;text-align:center;white-space:normal;line-height:1.2; }
+.btn-sm { min-height:30px;padding:5px 11px; }
+.btn-arrow-circle { flex-shrink:0; }
+/* Group actual button-only rows, including dynamically rendered review/export
+   actions. Keep table labels/values, inputs, navigation and headings unchanged. */
+.tab-pane div:not([hidden]):has(>button.btn):not(:has(> :not(button.btn,a.btn,[hidden]))):not(.hero-actions),
+.tab-pane div:not([hidden]):has(>a.btn):not(:has(> :not(button.btn,a.btn,[hidden]))),
+.tab-pane .map-toolbar,.tab-pane .map-actions,.tab-pane .form-actions,
+.tab-pane .btn-group,.tab-pane .action-row {
+  display:flex;flex-direction:row;justify-content:center!important;
+  align-items:center;flex-wrap:wrap;gap:7px!important;
+}
+.tab-pane td:has(>button.btn):not(:has(> :not(button.btn,a.btn,[hidden]))) { text-align:center; }
+.tab-pane td>button.btn { margin:2px; }
+.tab-pane .card>button.btn,.tab-pane form>button.btn,.tab-pane .form-group>button.btn,
+.tab-pane .map-meta-form>button.btn {
+  align-self:center;justify-self:center;max-width:100%;margin-inline:auto;
+}
+.tab-pane .map-meta-form>button.btn { grid-column:1/-1; }
+.auth-modal-card { max-height:calc(100dvh - 24px);overflow-y:auto;padding:20px; }
+.auth-modal-card .form-group:has(>.btn) { display:flex;flex-direction:row;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px; }
+.auth-modal-card .form-group select { max-width:100%; }
+@media(min-width:961px) and (max-height:760px) {
+  :root { --header-height:58px; }
+  .header-container { padding-block:0; }
+  .brand-logo-img { height:33px; }
+  .app-main-content { padding:10px 15px 22px;gap:8px; }
+  .role-hero-banner { min-height:74px;padding:11px 18px; }
+  .hero-text-group h1 { font-size:22px; }
+  .app-sidebar { padding-top:10px; }
+  .sidebar-nav-btn { min-height:34px;padding-block:6px; }
+  .sidebar-footer { padding-top:8px; }
+  .card { padding:10px 13px;gap:8px; }
+  .stat-tile { padding:9px 12px; }
+  .form-grid-2,.grid-cards-2,.grid-cards-3,.grid-cards-4 { gap:8px; }
+  .card-header { padding-bottom:6px; }
+}
+@media(max-width:600px) {
+  .app-main-content { padding:10px 10px 78px;gap:9px; }
+  .role-hero-banner { min-height:100px;padding:13px 15px; }
+  .hero-actions { justify-content:center; }
+  .card { padding:11px; }
+  .card-header>div:has(>.btn) { flex-wrap:wrap; }
+  .btn,.btn-sm,.form-control { min-height:38px; }
+  .tab-pane .map-meta-form>button.btn { width:auto; }
+  .auth-modal-card { padding:16px; }
+}
