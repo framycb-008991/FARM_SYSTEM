@@ -138,10 +138,10 @@ window.addEventListener('message',async e=>{
 window.setInterval?.(async()=>{
  if(standaloneExpiry&&!modeActive()){modeEnded();return;}if(!child||child.closed){child=null;return;}
  if(!token||!childValid()){closeDashboard();return;}
- if(heartbeatBusy||busy)return;
+ if(heartbeatBusy||busy||window.navigator?.onLine===false)return;
  const active=token,check=generation;heartbeatBusy=true;
  try{const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});const v=await r.json();if(!r.ok||v.verified!==true||v.module!=='TCMS3'||v.ownerKind!=='module_owner')throw Error();if(token===active&&generation===check&&standaloneExpiry&&(!v.standaloneActive||v.standaloneExpiresAt!==standaloneExpiry))modeEnded();}
- catch{if(token===active&&generation===check)await signOut('sessionEnded');}finally{heartbeatBusy=false;}
+ catch{if(token===active&&generation===check&&window.navigator?.onLine!==false)await signOut('sessionEnded');}finally{heartbeatBusy=false;}
 },20000);
 window.addEventListener('pagehide',()=>{closeDashboard();standaloneExpiry=null;token=null;setupAllowed=false;generation++;set('ready');});window.addEventListener('pageshow',e=>{if(e.persisted){closeDashboard();standaloneExpiry=null;token=null;setupAllowed=false;generation++;set('ready');}});
 const callback=new URLSearchParams(location.hash.slice(1));const access=callback.get('access_token');const type=callback.get('type');
@@ -149,5 +149,6 @@ if(location.hash||location.search)history.replaceState(null,'',location.pathname
 render();
 if(access&&['invite','magiclink'].includes(type)&&callback.get('token_type')?.toLowerCase()==='bearer')verify(access,true);else if(callback.has('error')||access)set('denied');
 })();
+
 
 
