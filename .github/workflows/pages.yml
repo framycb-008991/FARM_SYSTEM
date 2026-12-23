@@ -1,8 +1,8 @@
-name: Publish protected Farm entry
+name: Publish protected Farm entry and owner dashboard preview
 on:
   push:
     branches: [main]
-    paths: ['docs/**', '.github/workflows/pages.yml']
+    paths: ['docs/**', 'dashboard-migration/**', 'supabase/**', 'portal-integration/owner-entry.test.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,15 +19,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Verify only approved public files are included
         run: |
           test "$(find docs -type f | sort)" = "$(printf '%s\n' docs/.nojekyll docs/farm.css docs/farm.js docs/index.html docs/owner.html docs/owner.js)"
           node --check docs/farm.js
           node --check docs/owner.js
-          node --test portal-integration/owner-entry.test.mjs
+          node --test portal-integration/owner-entry.test.mjs dashboard-migration/read-api.test.mjs supabase/tests/tcms_gateway.test.mjs supabase/tests/tcms_owner_gateway.test.mjs
+      - name: Install pinned build and browser dependencies
+        run: |
+          npm install --prefix dashboard-migration --no-save --package-lock=false --ignore-scripts playwright@1.62.1 leaflet@1.9.4
+          node dashboard-migration/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Build and audit original dashboards
+        run: |
+          node dashboard-migration/build.mjs
+          node dashboard-migration/release-audit.mjs
+      - name: Test original dashboards and authenticated owner route
+        run: |
+          node dashboard-migration/browser-smoke.mjs
+          node dashboard-migration/owner-browser-smoke.mjs
+      - name: Include only the audited independent owner dashboard
+        run: |
+          test ! -e docs/owner-dashboard
+          cp -a dashboard-migration/.build docs/owner-dashboard
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs
       - uses: actions/deploy-pages@v4
         id: deployment
+

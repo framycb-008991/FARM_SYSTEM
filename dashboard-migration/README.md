@@ -1,5 +1,5 @@
-# Original dashboard migration — staged, not public
-The current Pages site remains the protected entry. This folder builds the original HTML, CSS, language bundle and role navigation without legacy data.js, local-auth API, Express server, demo selector or AI provider code. It does not replace the original design. The artifact is not included in the public docs deployment.
+# Original dashboard migration — independent owner layout preview
+The current Pages site includes the protected entry and an audited independent owner layout preview. This folder builds the original HTML, CSS, language bundle and role navigation without legacy data.js, local-auth API, Express server, demo selector or AI provider code. It does not replace the original design. The original UI assets can be served publicly, but no farm data or credentials are included. Only a verified local module owner can open the preview using the owner-entry broker. No farm records or writes are available in the preview. The ordinary Portal launch remains staged until the central maintainer integrates it.
 
 Install pinned `leaflet@1.9.4` beneath dashboard-migration before running `node dashboard-migration/build.mjs` and `node --test dashboard-migration/read-api.test.mjs supabase/tests/tcms_gateway.test.mjs`. Browser checks use synthetic intercepted responses; they do not sign into production or publish anything.
 
@@ -14,5 +14,9 @@ Install pinned `leaflet@1.9.4` beneath dashboard-migration before running `node 
 ## Remaining release gates
 1. Browser QA across all original role shells, mobile, languages, XSS and asset/privacy review. Browser fixtures cannot substitute for authenticated production tests.
 2. Complete remaining workflows, including inventory-ledger reconciliation, employee provisioning, sensitive HR handling, production/field assignment, weather/climate, offline sync and secure files. AI remains disabled until an authorized provider is configured. Disabled features must not be represented as working.
-3. Bind the verified central module-owner identity, establish owner direct-entry authentication using central identity, and configure legitimate role and point assignments.
-4. Portal maintainer must approve and apply the dashboard broker patch to the central Portal. Then verify actual authenticated production behavior before replacing the current protected site.
+3. Bind the verified central module-owner identity for Portal launch; independent direct owner entry uses its separately verified local identity. Configure legitimate role and point assignments.
+4. Portal maintainer must approve and apply the dashboard broker patch to the central Portal. Then verify actual authenticated production behavior before enabling general Portal dashboard launch.
+
+
+## Independent owner layout preview
+Open /FARM_SYSTEM/owner.html, authenticate with the dedicated Farm owner account, and select Open dashboard preview. Keep the owner entry window open. The broker uses the existing metadata-only readiness check; it never forwards the local access token, private records, or write operations. The original layouts and role selector are available solely for visual review. The generated /owner-dashboard/ route is locked without this broker. Live independent owner access is blocked until the ERP-wide global lock contract is agreed and verified with the Portal maintainer. The central gateway and ordinary user Portal route are unchanged.
