@@ -77,5 +77,12 @@ for(const p of ['read-api.js','dashboard-ui.js','gis-map.js','unit-schema.js','d
 fs.copyFileSync(path.join(legacy,'js','geo.js'),path.join(out,'js','geo.js'));
 for(const p of ['tzu-chi-logo.png','cashew-leaf-thumb.png','cashew-leaf-main.png','cashews-thumb.png','cashews-main.png','icon-search-circle.png'])fs.copyFileSync(path.join(legacy,'images',p),path.join(out,'images',p));
 for(const p of ['farm-aerial.jpg','field-observation.jpg','crop-landscape.jpg'])fs.copyFileSync(path.join(here,'design-assets',p),path.join(out,'images',p));
+// Version local CSS and JS by content so a new HTML shell never uses a stale cached stylesheet.
+let generated=fs.readFileSync(path.join(out,'index.html'),'utf8');
+generated=generated.replace(/(href|src)="((?:css|js)\/[a-z0-9_.-]+\.(?:css|js))"/gi,(_,attr,file)=>{
+ const version=createHash('sha256').update(fs.readFileSync(path.join(out,file))).digest('hex').slice(0,12);
+ return attr+'="'+file+'?v='+version+'"';
+});
+write('index.html',generated);
 console.log('Built original dashboard layout, scoped read/write adapter and no data.js/server.js. Not a public release: '+out);
 
