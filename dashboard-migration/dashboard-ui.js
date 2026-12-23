@@ -74,14 +74,48 @@ function requestId(payload){const key=JSON.stringify(payload);if(!retryIds.has(k
 function formLabels(){for(const b of document.querySelectorAll('#ftReportForm button[type=submit] span:first-child,#opsEntryFormContent button[type=submit] span:first-child')){b.removeAttribute('data-i18n');b.textContent=wcopy().save}
  for(const b of document.querySelectorAll('#ftFormOfflineBadge,#opsEntryFormContent .badge-neutral')){if(b.id==='ftFormOfflineBadge'||b.closest('.card-header')){b.removeAttribute('data-i18n');b.textContent=wcopy().online}}
 }
-const renderFieldsOriginal=renderOpsEntryFields;renderOpsEntryFields=(role,id)=>{renderFieldsOriginal(role,id);formLabels();if(role==='warehouse_assistant'&&['stock_movement','daily_count'].includes(id)){const note=document.createElement('p');note.className='migration-note';note.textContent=unitText('This is an operational report, not a stock posting. Register and approve movements in the Warehouse Ledger to update inventory.','Este é um registo operacional, não um lançamento de stock. Registe e aprove movimentos no Livro de Armazém para actualizar o inventário.','這是作業紀錄，不會更新庫存。請在倉庫帳簿登記並核准異動。');byId('opsEntryFormContent')?.prepend(note)}};
+// Warehouse movement/count forms select a verified inventory item and never accept a manually supplied system quantity.
+const warehouseMovement=OPS_ENTRY_FORMS.warehouse_assistant.find(f=>f.formId==='stock_movement');
+const warehouseCount=OPS_ENTRY_FORMS.warehouse_assistant.find(f=>f.formId==='daily_count');
+const warehouseDate={k:'date',t:'date',l:'ops.th.date'},warehouseItem={k:'inventoryId',t:'inventory',l:'entry.f_item'};
+warehouseMovement.fields=[warehouseDate,warehouseItem,{k:'type',t:'select',l:'entry.f_mov_type',options:['v.entrada','v.saida']},{k:'quantity',t:'number',l:'entry.f_quantity'}];
+warehouseCount.fields=[warehouseDate,warehouseItem,{k:'countedQty',t:'number',l:'entry.f_counted'}];
+const renderFieldsOriginal=renderOpsEntryFields;
+renderOpsEntryFields=(role,id)=>{
+ renderFieldsOriginal(role,id);byId('opsEntryFormContent')?.querySelectorAll('.warehouse-entry-note').forEach(n=>n.remove());formLabels();
+ if(role!=='warehouse_assistant'||!['stock_movement','daily_count'].includes(id))return;
+ const input=byId('opsEntryField_inventoryId');if(!input)return;
+ const select=document.createElement('select');select.className='form-control';select.required=true;select.id=input.id;select.setAttribute('aria-label',unitText('Registered inventory item','Artigo registado','已登記庫存品項'));
+ const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=unitText('Select a registered item','Seleccionar artigo registado','選擇已登記品項');select.append(placeholder);
+ for(const row of MECUZI_DATA.inventoryStockOptions||[]){const o=document.createElement('option');o.value=row.id;o.textContent=[row.item,row.unit,row.category,'#'+row.id.slice(-8)].filter(Boolean).join(' · ');select.append(o)}
+ input.replaceWith(select);
+ const qty=byId(id==='stock_movement'?'opsEntryField_quantity':'opsEntryField_countedQty');if(qty){qty.min=id==='stock_movement'?'0.000001':'0';qty.max='1000000000';qty.step='any'}
+ const note=document.createElement('p');note.className='migration-note warehouse-entry-note';note.textContent=id==='stock_movement'?unitText('Stock changes only after a separate authorized reviewer approves this movement. Do not enter the same movement again in the ledger.','O stock só muda após aprovação por outro revisor autorizado. Não volte a lançar o mesmo movimento no livro.','由另一位授權審核者核准後才更新庫存。請勿重複登記至帳簿。'):unitText('Enter the physical quantity. The system balance is captured at submission; a count does not change stock.','Introduza a quantidade física. O saldo do sistema é registado no envio; a contagem não altera o stock.','輸入實際數量。提交時將擷取系統餘額；盤點不會調整庫存。');
+ if(select.options.length<=1){note.textContent=unitText('No registered inventory items. Ask Operations Support to register actual inventory first.','Sem artigos registados. Solicite primeiro o registo do inventário ao Apoio Operacional.','尚無已登記品項。請先由營運支援登記實際庫存。');const button=byId('opsEntryFields')?.querySelector('button[type=submit]');if(button)button.disabled=true}
+ byId('opsEntryFormContent')?.prepend(note);
+};
+// Show server-captured warehouse details beside the original submission status.
+const renderWarehouseSyncOriginal=renderOpsEntrySyncTable;
+renderOpsEntrySyncTable=()=>{
+ renderWarehouseSyncOriginal();
+ const tbody=byId('opsEntrySyncTableBody');if(!tbody||TCMSDashboard.session?.role!=='warehouse_assistant')return;
+ const entries=MECUZI_DATA.opsEntries.filter(r=>r.submittedBy===TCMSDashboard.session.sub);
+ for(const tr of tbody.querySelectorAll('tr')){
+  const row=entries.find(r=>r.id===tr.cells[0]?.querySelector('strong')?.textContent);if(!row||!['stock_movement','daily_count'].includes(row.formId))continue;
+  const d=row.data||{},summary=document.createElement('small');summary.style.display='block';
+  const parts=[d.item,d.date].filter(Boolean);
+  if(row.formId==='stock_movement'){parts.push(t(d.type),[d.quantity,d.unit].filter(v=>v!=null).join(' '));if(row.postedLedgerId)parts.push(unitText('Posted to ledger','Lançado no livro','已登入帳簿'))}
+  else{parts.push(unitText('Physical','Físico','實際')+': '+(d.countedQty??'—'),unitText('System at submission','Sistema no envio','提交時系統')+': '+(d.expectedQty??'—'),unitText('Variance','Diferença','差異')+': '+(d.variance??'—'))}
+  summary.textContent=parts.join(' · ');tr.cells[1]?.append(summary);
+ }
+};
 renderFieldSelectOptions=()=>{const select=byId('reportFieldSelect');if(!select)return;select.replaceChildren();for(const f of MECUZI_DATA.fields){const o=document.createElement('option');o.value=f.id;o.textContent=(f.name||t(f.nameKey||f.id))+' ('+(f.areaHa??'—')+' ha)';select.append(o)}};
 async function saveForm(e,method,payload,after){if(inFlight)return;const session=TCMSDashboard.session;if(!session||(session.ownerKind&&!session.ownerOperationalWrites)){disabled();return}const [key,id]=requestId(payload);const button=e.target.querySelector('button[type=submit]');inFlight=true;if(button)button.disabled=true;
  try{const r=await method(null,{...payload,id});if(TCMSDashboard.session!==session)return;if(!r.ok){showToast(wcopy().uncertain,'error');return}retryIds.delete(key);e.target.reset();showToast(wcopy().saved,'success');after()}finally{inFlight=false;if(button)button.disabled=false}}
 handleFieldReportSubmit=async e=>{e.preventDefault();const raw=byId('reportQtyInput').value,fieldId=byId('reportFieldSelect').value,notes=byId('reportNotesInput').value,reportType=byId('reportTypeInput').value;const qtyKg=Number(raw);
  if(!raw||!fieldId||!Number.isFinite(qtyKg)||qtyKg<0||qtyKg>1e9||notes.length>2000){showToast(wcopy().invalid,'warning');return}
  await saveForm(e,MockAPI.createFieldReport,{fieldId,reportType,data:{qtyKg,notes}},()=>{const b=byId('ftReportForm').querySelector('[data-type=harvest]');if(b)selectReportType('harvest',b);renderFtSyncStatusTable();switchTab('ft_syncstatus')})};
-submitOpsEntryForm=async(e,role)=>{e.preventDefault();if(role!==TCMSDashboard.session?.role)return;const f=(OPS_ENTRY_FORMS[role]||[]).find(x=>x.formId===AppState.currentEntryFormId);if(!f)return;const data={};for(const field of f.fields){const raw=byId('opsEntryField_'+field.k)?.value??'';const v=field.t==='number'?Number(raw):raw.trim();if(!raw.trim()||(field.t==='number'&&(!Number.isFinite(v)||v<0||v>(field.k==='completedPct'?100:1e9)))||(field.t==='select'&&!field.options.includes(v))||(field.t==='text'&&v.length>500)){showToast(wcopy().invalid,'warning');return}data[field.k]=v}
+submitOpsEntryForm=async(e,role)=>{e.preventDefault();if(role!==TCMSDashboard.session?.role)return;const f=(OPS_ENTRY_FORMS[role]||[]).find(x=>x.formId===AppState.currentEntryFormId);if(!f)return;const data={};for(const field of f.fields){const raw=byId('opsEntryField_'+field.k)?.value??'';const v=field.t==='number'?Number(raw):raw.trim();if(!raw.trim()||(field.t==='number'&&(!Number.isFinite(v)||v<0||v>(field.k==='completedPct'?100:1e9)))||(field.t==='select'&&!field.options.includes(v))||(field.t==='inventory'&&!MECUZI_DATA.inventoryStockOptions.some(row=>row.id===v))||(field.t==='date'&&!/^\d{4}-\d{2}-\d{2}$/.test(v))||(f.formId==='stock_movement'&&field.k==='quantity'&&v<=0)||(field.t==='text'&&v.length>500)){showToast(wcopy().invalid,'warning');return}data[field.k]=v}
  await saveForm(e,MockAPI.submitOpsEntry,{formId:f.formId,data},()=>{renderOpsEntrySyncTable();switchTab('entry_sync')})};
 async function reviewRecord(method,id,decision,after){if(inFlight)return;const session=TCMSDashboard.session;inFlight=true;try{const r=await method(null,id,decision);if(TCMSDashboard.session!==session)return;if(!r.ok){showToast(wcopy().uncertain,'warning');return}showToast(wcopy().review,'success');await after()}finally{inFlight=false}}
 approveReport=id=>reviewRecord(MockAPI.reviewFieldReport,id,'approved',renderPmReviewQueue);

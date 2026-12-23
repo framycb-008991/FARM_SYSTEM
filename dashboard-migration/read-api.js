@@ -50,14 +50,19 @@ async function write(operation,payload){
   if(!isUnit&&!['pending_review','approved','flagged'].includes(r.reviewStatus))return failure();
   if(operation==='dashboard.record.review'&&(r.version!==payload.expectedVersion+1||(isUnit?r.status:r.reviewStatus)!==payload.decision))return failure();
   if(operation==='dashboard.record.submit'&&(isUnit?r.createdBy!==session.sub:payload.collection==='fieldReports'?r.technicianId!==session.sub||r.fieldId!==payload.fieldId:r.submittedBy!==session.sub||r.formId!==payload.formId))return failure();
-  let updatedStock=null;
-  if(operation==='dashboard.record.review'&&payload.collection==='opsWarehouseLedger'&&payload.decision==='v.aprovado'){
-   const stock=result.inventoryRecord;
-   if(!session.collections.includes('opsInventory')||!stock||!safeId.test(stock.id)||stock.id!==r.inventoryId||!Number.isSafeInteger(stock.version)||stock.version<2||!Number.isFinite(stock.quantity)||stock.quantity<0||stock.quantity!==r.balance||!['v.stock_baixo','v.ok'].includes(stock.status))return failure();
-   updatedStock=clean(stock);
+  let updatedStock=null,updatedLedger=null;
+  const directPosting=operation==='dashboard.record.review'&&payload.collection==='opsWarehouseLedger'&&payload.decision==='v.aprovado';
+  const warehousePosting=operation==='dashboard.record.review'&&payload.collection==='opsEntries'&&r.formId==='stock_movement'&&payload.decision==='approved';
+  if(directPosting||warehousePosting){
+   const stock=result.inventoryRecord,ledger=directPosting?r:result.ledgerRecord;
+   if(!ledger||!stock||!safeId.test(stock.id)||stock.id!==ledger.inventoryId||!Number.isSafeInteger(stock.version)||stock.version<2||!Number.isFinite(stock.quantity)||stock.quantity<0||stock.quantity!==ledger.balance||!['v.stock_baixo','v.ok'].includes(stock.status))return failure();
+   if(warehousePosting&&(ledger.id!==r.id||ledger.sourceEntryId!==r.id||r.postedLedgerId!==r.id||ledger.inventoryId!==r.data?.inventoryId||ledger.status!=='v.aprovado'||ledger.balance!==r.balance||!Number.isSafeInteger(ledger.version)||ledger.version<2))return failure();
+   if(session.collections.includes('opsInventory'))updatedStock=clean(stock);
+   if(warehousePosting&&session.collections.includes('opsWarehouseLedger'))updatedLedger=clean(ledger);
   }
   const row=clean(r),rows=store[payload.collection],index=rows.findIndex(x=>x.id===row.id);
   if(updatedStock){const i=store.opsInventory.findIndex(x=>x.id===updatedStock.id);if(i>=0)store.opsInventory[i]=updatedStock;else if(store.opsInventory.length<250)store.opsInventory.unshift(updatedStock);}
+  if(updatedLedger){const i=store.opsWarehouseLedger.findIndex(x=>x.id===updatedLedger.id);if(i>=0)store.opsWarehouseLedger[i]=updatedLedger;else if(store.opsWarehouseLedger.length<250)store.opsWarehouseLedger.unshift(updatedLedger);}
   if(index<0)rows.unshift(row);else rows[index]=row;
   return {ok:true,status:200,data:row};
  }catch{return failure()}
