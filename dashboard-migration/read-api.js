@@ -2,7 +2,7 @@
 (function(global){
 'use strict';
 const OWNER_MODE=/^\/FARM_SYSTEM\/owner-dashboard\/(?:index\.html)?$/.test(global.location?.pathname||'');
-const ORIGIN=OWNER_MODE?'https://framycb-008991.github.io':'https://fernandocossa-bot.github.io',ROLES=["top_management","farm_technician","production_manager","administrator","admin_manager","finance_compliance_lead","operations_support_lead","hr_facility_lead","driver","warehouse_assistant","cook","cleaning_assistant"],COLLECTIONS=["employees","auditLogs","fields","cropCycles","cropCycleOptions","fieldReports","yieldData","harvestSummary","weatherReadings","fireHotspots","fireDangerReadings","climateAlerts","scorecards","opsBudgetLines","opsPayments","opsCostEntries","opsProcurementRequests","opsStockReconciliations","opsCashReconciliations","opsFinancialReports","opsDocuments","opsInventory","opsFieldRequisitions","opsPostharvestBatches","opsTransportLogs","opsWarehouseLedger","inventoryStockOptions","opsBoreholeReadings","opsWasteLogs","opsHarvestTasks","opsMealLogs","opsKitchenStock","opsWellbeingNotes","opsHygieneChecklists","opsFirstAidLogs","opsMaintenanceTickets","opsEntries","climateAlertThresholds","smsOutbox","sopChunks","aiAuditLogs"];
+const ORIGIN=OWNER_MODE?'https://framycb-008991.github.io':'https://fernandocossa-bot.github.io',ROLES=["top_management","farm_technician","production_manager","administrator","admin_manager","finance_compliance_lead","operations_support_lead","hr_facility_lead","driver","warehouse_assistant","cook","cleaning_assistant"],COLLECTIONS=["employees","auditLogs","fields","cropCycles","cropCycleChanges","cropCycleOptions","fieldReports","yieldData","harvestSummary","weatherReadings","climateSummary","fireHotspots","fireDangerReadings","climateAlerts","scorecards","opsBudgetLines","opsPayments","opsCostEntries","opsProcurementRequests","opsStockReconciliations","opsCashReconciliations","opsFinancialReports","opsDocuments","opsInventory","opsFieldRequisitions","opsPostharvestBatches","opsTransportLogs","opsWarehouseLedger","inventoryStockOptions","opsBoreholeReadings","opsWasteLogs","opsHarvestTasks","opsMealLogs","opsKitchenStock","opsWellbeingNotes","opsHygieneChecklists","opsFirstAidLogs","opsMaintenanceTickets","opsEntries","climateAlertThresholds","smsOutbox","sopChunks","aiAuditLogs"];
 const ROUTES={top_management:'management',farm_technician:'technician',production_manager:'production',administrator:'admin',admin_manager:'ops',finance_compliance_lead:'ops',operations_support_lead:'ops',hr_facility_lead:'ops',driver:'entry',warehouse_assistant:'entry',cook:'entry',cleaning_assistant:'entry'};
 const entityMap={budget_line:'opsBudgetLines',payment:'opsPayments',cost_entry:'opsCostEntries',procurement_request:'opsProcurementRequests',stock_reconciliation:'opsStockReconciliations',cash_reconciliation:'opsCashReconciliations',financial_report:'opsFinancialReports',document_record:'opsDocuments',inventory_item:'opsInventory',field_requisition:'opsFieldRequisitions',postharvest_batch:'opsPostharvestBatches',transport_log:'opsTransportLogs',warehouse_ledger_entry:'opsWarehouseLedger',borehole_reading:'opsBoreholeReadings',waste_log:'opsWasteLogs',harvest_task:'opsHarvestTasks',meal_log:'opsMealLogs',kitchen_stock:'opsKitchenStock',wellbeing_note:'opsWellbeingNotes',hygiene_checklist:'opsHygieneChecklists',first_aid_log:'opsFirstAidLogs',maintenance_ticket:'opsMaintenanceTickets'};
 const entities=Object.keys(entityMap);
@@ -49,8 +49,9 @@ async function write(operation,payload){
   const isUnit=!!global.TCMSUnitSchema?.[payload.collection];
   if(!isUnit&&!['pending_review','approved','flagged'].includes(r.reviewStatus))return failure();
   if(operation==='dashboard.record.review'&&(r.version!==payload.expectedVersion+1||(isUnit?r.status:r.reviewStatus)!==payload.decision))return failure();
-  if(operation==='dashboard.record.submit'&&(isUnit?r.createdBy!==session.sub:payload.collection==='fieldReports'?r.technicianId!==session.sub||r.fieldId!==payload.fieldId||(payload.harvestDate!==undefined&&r.harvestDate!==payload.harvestDate)||(payload.cycleId!==undefined&&r.cycleId!==(payload.cycleId||null)):payload.collection==='cropCycles'?r.submittedBy!==session.sub||r.fieldId!==payload.data.fieldId||r.sourceKind!=='recorded_cycle':r.submittedBy!==session.sub||r.formId!==payload.formId))return failure();
-  let updatedStock=null,updatedLedger=null;
+  if(operation==='dashboard.record.submit'&&(isUnit?r.createdBy!==session.sub:payload.collection==='fieldReports'?r.technicianId!==session.sub||r.fieldId!==payload.fieldId||(payload.harvestDate!==undefined&&r.harvestDate!==payload.harvestDate)||(payload.cycleId!==undefined&&r.cycleId!==(payload.cycleId||null)):payload.collection==='cropCycles'?r.submittedBy!==session.sub||r.fieldId!==payload.data.fieldId||r.sourceKind!=='recorded_cycle':payload.collection==='cropCycleChanges'?r.submittedBy!==session.sub||r.cycleId!==payload.data.cycleId||r.sourceKind!=='cycle_change': ['weatherReadings','climateAlertThresholds'].includes(payload.collection)?r.submittedBy!==session.sub||r.fieldId!==payload.data.fieldId:r.submittedBy!==session.sub||r.formId!==payload.formId))return failure();
+  let updatedStock=null,updatedLedger=null,updatedCycle=null;
+  if(payload.collection==='cropCycleChanges'&&operation==='dashboard.record.review'&&payload.decision==='approved'){const cycle=result.cycleRecord;if(!cycle||cycle.id!==r.cycleId||cycle.sourceKind!=='recorded_cycle'||cycle.version!==r.cycleVersion+1||cycle.lastChangeId!==r.id)return failure();updatedCycle=clean(cycle)}
   const directPosting=operation==='dashboard.record.review'&&payload.collection==='opsWarehouseLedger'&&payload.decision==='v.aprovado';
   const warehousePosting=operation==='dashboard.record.review'&&payload.collection==='opsEntries'&&r.formId==='stock_movement'&&payload.decision==='approved';
   if(directPosting||warehousePosting){
@@ -61,6 +62,7 @@ async function write(operation,payload){
    if(warehousePosting&&session.collections.includes('opsWarehouseLedger'))updatedLedger=clean(ledger);
   }
   const row=clean(r),rows=store[payload.collection],index=rows.findIndex(x=>x.id===row.id);
+  if(updatedCycle){const i=store.cropCycles.findIndex(x=>x.id===updatedCycle.id);if(i>=0)store.cropCycles[i]=updatedCycle;else if(store.cropCycles.length<250)store.cropCycles.unshift(updatedCycle)}
   if(updatedStock){const i=store.opsInventory.findIndex(x=>x.id===updatedStock.id);if(i>=0)store.opsInventory[i]=updatedStock;else if(store.opsInventory.length<250)store.opsInventory.unshift(updatedStock);}
   if(updatedLedger){const i=store.opsWarehouseLedger.findIndex(x=>x.id===updatedLedger.id);if(i>=0)store.opsWarehouseLedger[i]=updatedLedger;else if(store.opsWarehouseLedger.length<250)store.opsWarehouseLedger.unshift(updatedLedger);}
   if(index<0)rows.unshift(row);else rows[index]=row;
@@ -82,6 +84,38 @@ function reviewCropCycle(_,id,decision){
  const row=store.cropCycles.find(x=>x.id===id);
  if(!current||current.role!=='production_manager'||!row||row.sourceKind!=='recorded_cycle'||row.submittedBy===current.sub||row.reviewStatus!=='pending_review'||!Number.isSafeInteger(row.version)||!['approved','flagged'].includes(decision))return deny();
  return write('dashboard.record.review',{collection:'cropCycles',id,decision,expectedVersion:row.version});
+}
+
+function createCycleChange(_,r){
+ const d=r?.data,cycle=store.cropCycles.find(c=>c.id===d?.cycleId);
+ if(!current||current.role!=='production_manager'||(current.ownerKind&&!current.ownerOperationalWrites)||!UUID.test(r?.id||'')||!cycle||cycle.sourceKind!=='recorded_cycle'||cycle.kind!=='plan'||cycle.reviewStatus!=='approved'||cycle.cycleState==='closed'||d.cycleVersion!==cycle.version||!['amend','close'].includes(d.changeType)||typeof d.reason!=='string'||!d.reason.trim()||d.reason.length>500)return deny();
+ return write('dashboard.record.submit',{collection:'cropCycleChanges',id:r.id,data:d});
+}
+function reviewCycleChange(_,id,decision){
+ const row=store.cropCycleChanges.find(c=>c.id===id);
+ if(!current||current.role!=='production_manager'||!row||row.submittedBy===current.sub||row.reviewStatus!=='pending_review'||!['approved','flagged'].includes(decision))return deny();
+ return write('dashboard.record.review',{collection:'cropCycleChanges',id,decision,expectedVersion:row.version});
+}
+function createClimateRecord(_,r){
+ const col=r?.collection,d=r?.data;
+ if(!current||!UUID.test(r?.id||'')||!d||!store.fields.some(f=>f.id===d.fieldId)||!['weatherReadings','climateAlertThresholds'].includes(col)||!(current.role==='production_manager'||current.role==='farm_technician'&&col==='weatherReadings')||current.ownerKind&&!current.ownerOperationalWrites)return deny();
+ return write('dashboard.record.submit',{collection:col,id:r.id,data:d});
+}
+function reviewClimateRecord(_,col,id,decision){
+ const row=store[col]?.find(r=>r.id===id);
+ if(!current||current.role!=='production_manager'||!['weatherReadings','climateAlertThresholds'].includes(col)||!row||row.submittedBy===current.sub||row.reviewStatus!=='pending_review'||!['approved','flagged'].includes(decision))return deny();
+ return write('dashboard.record.review',{collection:col,id,decision,expectedVersion:row.version});
+}
+// File data never enter the snapshot/cache; requests are authorized server-side for every chunk.
+async function attachmentRequest(parentCollection,parentId,id,data){
+ const session=current,generation=epoch,row=store[parentCollection]?.find(r=>r.id===parentId);
+ if(!session||session.previewOnly||!['fieldReports','opsDocuments'].includes(parentCollection)||!session.collections.includes(parentCollection)||!row||!UUID.test(id)||!data||!['begin','append','finish','cancel','read'].includes(data.action))throw Error('attachment denied');
+ if(data.action==='read'){if(row.attachment?.id!==id)throw Error('attachment denied')}
+ else if(session.ownerKind&&!session.ownerOperationalWrites||parentCollection==='fieldReports'&&(session.role!=='farm_technician'||row.technicianId!==session.sub||row.reviewStatus!=='pending_review')||parentCollection==='opsDocuments'&&(!['admin_manager','finance_compliance_lead'].includes(session.role)||row.createdBy!==session.sub))throw Error('attachment denied');
+ const result=await call('dashboard.record.submit',{collection:'fileAttachments',id,data});
+ if(current!==session||epoch!==generation||closed||!result||result.error)throw Error('attachment unconfirmed');
+ if(data.action==='finish'){const r=result.record;if(!r||r.id!==parentId||r.attachment?.id!==id||!Number.isSafeInteger(r.version)||r.version<row.version)throw Error('attachment unconfirmed');const i=store[parentCollection].findIndex(a=>a.id===parentId);if(i>=0)store[parentCollection][i]=clean(r)}
+ return result;
 }
 function submitOpsEntry(_,r){
  if(!r||!current||(current.ownerKind&&!current.ownerOperationalWrites)||current.role!==formRoles[r.formId]||!UUID.test(r.id)||!r.data||typeof r.data!=='object'||Array.isArray(r.data))return deny();
@@ -106,11 +140,12 @@ async function gis(operation,payload={}){
 function unitAllowed(collection){const def=global.TCMSUnitSchema?.[collection],role=current?.role;return !!def&&current.collections.includes(collection)&&(role==='admin_manager'||global.ADMIN_OPS_UNIT_LEAD_ROLE[def.unit]===role)}
 function createUnitRecord(_,entity,record){const collection=entityMap[entity];if(!current||!unitAllowed(collection)||!record||!UUID.test(record.id)||!record.data||typeof record.data!=='object')return deny();return write('dashboard.record.submit',{collection,id:record.id,data:record.data})}
 function reviewUnitRecord(_,entity,id,decision){const collection=entityMap[entity],row=store[collection]?.find(r=>r.id===id);if(!current||!unitAllowed(collection)||!global.TCMSUnitSchema[collection]?.review||!row||row.createdBy===current.sub||row.status!=='v.pendente'||!Number.isSafeInteger(row.version)||!['v.aprovado','v.rejeitado'].includes(decision))return deny();return write('dashboard.record.review',{collection,id,decision,expectedVersion:row.version})}
-const api={ROLES,createUnitRecord,reviewUnitRecord,createFieldReport,createCropCycle,reviewCropCycle,submitOpsEntry,reviewFieldReport:(_,id,d)=>review("fieldReports",id,d),reviewOpsSubmission:(_,id,d)=>review("opsEntries",id,d),async verifyAccessToken(){try{const claims=await snapshot(current?.role);return {ok:true,status:200,claims}}catch{clear();return deny()}},async logout(){lock();return {ok:true}},async listUnitRecords(_,entity){return read(entityMap[entity])},async listOpsSubmissions(){return read('opsEntries')},async listFields(){return read('fields')},async listEmployees(){return read('employees')},async listAuditLogs(){return read('auditLogs')},async getReportsSummary(){return read('harvestSummary')},async getReportsTrends(){return read('harvestSummary')},async listClimateAlerts(){return read('climateAlerts')},async listClimateThresholds(){return read('climateAlertThresholds')},async getReviewQueue(){return read('fieldReports')}};
+const api={ROLES,createUnitRecord,reviewUnitRecord,createFieldReport,createCropCycle,reviewCropCycle,createCycleChange,reviewCycleChange,createClimateRecord,reviewClimateRecord,submitOpsEntry,reviewFieldReport:(_,id,d)=>review("fieldReports",id,d),reviewOpsSubmission:(_,id,d)=>review("opsEntries",id,d),async verifyAccessToken(){try{const claims=await snapshot(current?.role);return {ok:true,status:200,claims}}catch{clear();return deny()}},async logout(){lock();return {ok:true}},async listUnitRecords(_,entity){return read(entityMap[entity])},async listOpsSubmissions(){return read('opsEntries')},async listFields(){return read('fields')},async listEmployees(){return read('employees')},async listAuditLogs(){return read('auditLogs')},async getReportsSummary(){return read('harvestSummary')},async getReportsTrends(){return read('harvestSummary')},async listClimateAlerts(){return read('climateAlerts')},async listClimateThresholds(){return read('climateAlertThresholds')},async getReviewQueue(){return read('fieldReports')}};
 global.MockAPI=new Proxy(api,{get(t,k){if(Object.hasOwn(t,k))return t[k];return async()=>deny()}});
 function exit(){if(OWNER_MODE&&opener&&!opener.closed){try{opener.postMessage({module:'TCMS3',version:1,type:'tcms.module.logout'},ORIGIN)}catch{}}lock()}
-global.TCMSDashboard=Object.freeze({snapshot,clear,lock,exit,gis,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
+global.TCMSDashboard=Object.freeze({snapshot,clear,lock,exit,gis,attachmentRequest,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
 })(window);
+
 
 
 
