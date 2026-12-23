@@ -16,6 +16,14 @@ try{
  assert.match(await page.locator('#roleHeroBanner').evaluate(e=>getComputedStyle(e).backgroundImage),/\.jpg/);
  assert(await page.locator('#roleHeroBanner').evaluate(async e=>{const bg=getComputedStyle(e).backgroundImage;const url=bg.match(/url\("?(.*?)"?\)/)?.[1];if(!url)return false;const img=new Image();img.src=url;await img.decode();return img.naturalWidth>500}));
  assert(!await page.locator('#topAlertBar').isVisible(),'no empty alert bar for a role without climate collections');
+ if(role!=='driver'){
+   await page.setViewportSize({width:1280,height:550});
+   const compact=await page.evaluate(()=>{const hero=document.getElementById('roleHeroBanner').getBoundingClientRect();return{width:document.documentElement.scrollWidth,viewport:innerWidth,heroTop:hero.top,heroBottom:hero.bottom,heroHeight:hero.height,actions:getComputedStyle(document.querySelector('.hero-actions')).justifyContent,zoom:getComputedStyle(document.documentElement).zoom}});
+   assert(compact.width<=compact.viewport+2,JSON.stringify(compact));
+   assert(compact.heroTop>=0&&compact.heroBottom<350&&compact.heroHeight<=105,JSON.stringify(compact));
+   assert.equal(compact.actions,'center');assert(['1','normal'].includes(compact.zoom));
+   await page.setViewportSize({width:1366,height:800});
+ }
  for(const button of await page.locator('#sidebarNavList button').all()){await button.click({timeout:3000});await page.waitForTimeout(20)}
  for(const locale of ['pt-MZ','zh-TW','en-GB']){await page.locator('#langSelect').evaluate((el,value)=>{el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}))},locale);assert.equal(await page.evaluate(()=>currentLocale),locale);
  if(role!=='driver')assert(await page.locator('.header-utility-zone').evaluate(e=>[...e.children].filter(n=>getComputedStyle(n).display!=='none').every(n=>{const r=n.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1})),locale+' header must fit');
