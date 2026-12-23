@@ -24,6 +24,7 @@ jobs:
           test "$(find docs -type f | sort)" = "$(printf '%s\n' docs/.nojekyll docs/farm.css docs/farm.js docs/index.html docs/owner.html docs/owner.js)"
           node --check docs/farm.js
           node --check docs/owner.js
+          node --test portal-integration/owner-entry.test.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
