@@ -24,15 +24,15 @@ function clear(){epoch++;current=null;for(const c of COLLECTIONS)store[c]=[];if(
 function lock(){closed=true;clear()}
 function call(operation,payload={}){if(closed||!opener||opener.closed||pending)return Promise.reject(Error('portal unavailable'));return new Promise((resolve,reject)=>{const id=crypto.randomUUID(),timer=setTimeout(()=>{pending=null;reject(Error('timeout'))},OWNER_MODE?22000:10000);pending={id,timer,resolve,reject};try{opener.postMessage({module:'TCMS3',version:1,type:'tcms.module.request',operation,payload,id},ORIGIN)}catch(e){clearTimeout(timer);pending=null;reject(e)}})}
 global.addEventListener('message',event=>{const d=event.data;if(event.origin!==ORIGIN||event.source!==opener||d?.module!=='TCMS3'||d.version!==1)return;if(d.type==='tcms.module.closed'){lock();return}if(d.type!=='tcms.module.response'||!pending||d.id!==pending.id)return;let p=pending;pending=null;clearTimeout(p.timer);d.ok===true?p.resolve(d.result):p.reject(Error('access denied'))});
-global.addEventListener('pagehide',clear);global.setInterval(()=>{if(opener?.closed&&!closed)lock()},1000);
-async function snapshot(role){if(role!==undefined&&!ROLES.includes(role))throw Error('unknown role');const generation=epoch;const s=await call('dashboard.snapshot',role?{role}:{});if(OWNER_MODE){
+global.addEventListener('pagehide',clear);global.setInterval(()=>{if(!closed&&(opener?.closed||(current?.standaloneExpiresAt&&Date.now()>=Date.parse(current.standaloneExpiresAt))))lock()},1000);
+async function snapshot(role){if(role!==undefined&&!ROLES.includes(role))throw Error('unknown role');const generation=epoch;const s=await call('dashboard.snapshot',role?{role}:{});if(OWNER_MODE&&s?.previewOnly===true){
  if(generation!==epoch||closed||s?.module!=='TCMS3'||s.ownerKind!=='module_owner'||s.previewOnly!==true||!ROLES.includes(s.role)||!Array.isArray(s.roles)||s.roles.length!==ROLES.length||!ROLES.every(r=>s.roles.includes(r))||(role&&role!==s.role))throw Error('invalid owner preview');
  for(const c of COLLECTIONS)store[c]=[];
  current={role:s.role,roles:ROLES.slice(),sub:null,name:'TCMS',roleKey:'roles.'+s.role,status:'active',ownerKind:'module_owner',collections:[],truncated:false,previewOnly:true};
  return current;
- }if(generation!==epoch||closed||!s||s.module!=='TCMS3'||!ROLES.includes(s.role)||(OWNER_MODE&&s.ownerKind!=='module_owner')||typeof s.userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.userId)||!Array.isArray(s.roles)||!Array.isArray(s.authorizedCollections)||!s.roles.includes(s.role)||s.roles.some(r=>!ROLES.includes(r))||(!s.ownerKind&&s.roles.length!==1)||(!['module_owner','system_owner',null,undefined].includes(s.ownerKind))||(role&&role!==s.role))throw Error('invalid dashboard response');
+ }if(generation!==epoch||closed||!s||s.module!=='TCMS3'||(OWNER_MODE&&(s.previewOnly!==false||!Number.isFinite(Date.parse(s.standaloneExpiresAt))||Date.now()>=Date.parse(s.standaloneExpiresAt)))||!ROLES.includes(s.role)||(OWNER_MODE&&s.ownerKind!=='module_owner')||typeof s.userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.userId)||!Array.isArray(s.roles)||!Array.isArray(s.authorizedCollections)||!s.roles.includes(s.role)||s.roles.some(r=>!ROLES.includes(r))||(!s.ownerKind&&s.roles.length!==1)||(!['module_owner','system_owner',null,undefined].includes(s.ownerKind))||(role&&role!==s.role))throw Error('invalid dashboard response');
  for(const c of COLLECTIONS){const rows=Array.isArray(s.records?.[c])&&s.authorizedCollections.includes(c)?s.records[c]:[];store[c]=rows.slice(0,250).map(x=>clean(x)).filter(x=>x&&typeof x.id==='string'&&safeId.test(x.id))}
- current={role:s.role,roles:s.roles.slice(),sub:s.userId,name:'TCMS',roleKey:'roles.'+s.role,status:'active',ownerKind:s.ownerKind??null,collections:s.authorizedCollections.filter(c=>COLLECTIONS.includes(c)),truncated:s.truncated===true};return current}
+ current={role:s.role,roles:s.roles.slice(),sub:s.userId,name:'TCMS',roleKey:'roles.'+s.role,status:'active',ownerKind:s.ownerKind??null,collections:s.authorizedCollections.filter(c=>COLLECTIONS.includes(c)),truncated:s.truncated===true,previewOnly:false,standaloneExpiresAt:OWNER_MODE?s.standaloneExpiresAt:null};return current}
 const deny=()=>({ok:false,status:403,error:'migration.unavailable'});
 const read=c=>current&&current.collections.includes(c)?{ok:true,status:200,data:store[c]}:deny();
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -87,5 +87,6 @@ global.MockAPI=new Proxy(api,{get(t,k){if(Object.hasOwn(t,k))return t[k];return 
 function exit(){if(OWNER_MODE&&opener&&!opener.closed){try{opener.postMessage({module:'TCMS3',version:1,type:'tcms.module.logout'},ORIGIN)}catch{}}lock()}
 global.TCMSDashboard=Object.freeze({snapshot,clear,lock,exit,gis,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
 })(window);
+
 
 

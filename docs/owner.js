@@ -18,6 +18,14 @@ Object.assign(copy.zh,{dashboardCheck:'測試儀表板存取',dashboardChecking:
 Object.assign(copy.en,{dashboardLaunch:'Open dashboard preview',popupBlocked:'Allow pop-ups for this site, then open the dashboards again.',sessionEnded:'Administrator session ended. Sign in again.'});
 Object.assign(copy.pt,{dashboardLaunch:'Pré-visualizar painéis',popupBlocked:'Permita janelas emergentes e abra novamente os painéis.',sessionEnded:'Sessão terminada. Entre novamente.'});
 Object.assign(copy.zh,{dashboardLaunch:'開啟儀表板預覽',popupBlocked:'請允許此網站開啟彈出視窗，再次開啟儀表板。',sessionEnded:'管理員工作階段已結束。請重新登入。'});
+Object.assign(copy.en,{dashboardLive:'Open Farm dashboards',standaloneLive:'Temporary independent administrator mode is active. Expires:',verifiedLive:'Administrator identity verified. Open the Farm dashboards to continue.',standaloneEnded:'Temporary independent mode ended. The layout preview remains available.',dashboardPassedLive:'Dashboard access check passed: all 12 original role views authorized.'});
+Object.assign(copy.pt,{dashboardLive:'Abrir painéis da machamba',standaloneLive:'Modo independente temporário ativo. Expira:',verifiedLive:'Identidade do administrador verificada. Abra os painéis para continuar.',standaloneEnded:'Modo independente temporário terminado. A pré-visualização continua disponível.',dashboardPassedLive:'Teste concluído: 12 perfis originais autorizados.'});
+Object.assign(copy.zh,{dashboardLive:'開啟農場儀表板',standaloneLive:'臨時獨立管理員模式已啟用。到期時間：',verifiedLive:'管理員身分已驗證。請開啟農場儀表板。',standaloneEnded:'臨時獨立模式已結束。仍可使用版面預覽。',dashboardPassedLive:'存取測試通過：已授權 12 個原有角色介面。'});
+const LIVE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review']);
+let standaloneExpiry=null;
+function modeActive(){return typeof standaloneExpiry==='string'&&Number.isFinite(Date.parse(standaloneExpiry))&&Date.now()<Date.parse(standaloneExpiry)}
+function setMode(v){standaloneExpiry=v?.standaloneActive===true&&typeof v.standaloneExpiresAt==='string'&&Number.isFinite(Date.parse(v.standaloneExpiresAt))?v.standaloneExpiresAt:null;}
+function modeEnded(){standaloneExpiry=null;closeDashboard();set('standaloneEnded');}
 const DASH_URL=new URL('./owner-dashboard/',REDIRECT);
 const PREVIEW_ROLES=['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant'];
 const REQ_ID=/^[0-9a-f-]{36}$/i;
@@ -25,15 +33,15 @@ let child=null,busy=false,heartbeatBusy=false;
 function childValid(){try{return !!child&&!child.closed&&child.location.origin===DASH_URL.origin&&[DASH_URL.pathname,DASH_URL.pathname+'index.html'].includes(child.location.pathname)&&!child.location.search&&(!child.location.hash||/^#\/(?:en-GB|pt-MZ|zh-TW)\/dashboard\/(?:management|technician|production|admin|ops|entry)$/.test(child.location.hash));}catch{return false;}}
 function closeDashboard(){const w=child;child=null;busy=false;if(w&&!w.closed){try{w.postMessage({module:'TCMS3',version:1,type:'tcms.module.closed'},DASH_URL.origin);w.close();}catch{}}}
 const by=id=>document.getElementById(id);let lang='en',status='ready',token=null,generation=0,setupAllowed=false;
-function render(){const t=copy[lang];document.documentElement.lang=lang==='zh'?'zh-Hant':lang;document.querySelectorAll('[data-copy]').forEach(el=>el.textContent=t[el.dataset.copy]);by('ownerStatus').textContent=t[status];by('ownerForm').hidden=status==='checking'||!!token;by('setupPassword').hidden=!token||!setupAllowed;by('signOut').hidden=!token;by('dashboardCheck').hidden=!token;by('dashboardLaunch').hidden=!token;}
+function render(){const t=copy[lang];document.documentElement.lang=lang==='zh'?'zh-Hant':lang;document.querySelectorAll('[data-copy]').forEach(el=>el.textContent=t[el.dataset.copy]);by('ownerStatus').textContent=t[status];by('ownerForm').hidden=status==='checking'||!!token;by('setupPassword').hidden=!token||!setupAllowed;by('signOut').hidden=!token;by('dashboardCheck').hidden=!token;by('dashboardLaunch').hidden=!token;by('dashboardLaunch').textContent=modeActive()?t.dashboardLive:t.dashboardLaunch;const mode=by('standaloneStatus');mode.hidden=!token||!modeActive();mode.textContent=modeActive()?t.standaloneLive+' '+new Date(standaloneExpiry).toLocaleString(lang==='zh'?'zh-TW':lang==='pt'?'pt-PT':'en-GB',{timeZone:'UTC',timeZoneName:'short'}):'';}
 function set(s){status=s;render();}
 by('ownerLanguage').addEventListener('change',e=>{if(Object.hasOwn(copy,e.target.value)){lang=e.target.value;render();}});
 async function verify(access,allowSetup=false){
- const check=++generation;closeDashboard();token=null;setupAllowed=false;set('checking');
+ const check=++generation;closeDashboard();standaloneExpiry=null;token=null;setupAllowed=false;set('checking');
  try{const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+access,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});const result=await r.json();
  if(check!==generation)return;
  if(!r.ok||result.module!=='TCMS3'||result.ownerKind!=='module_owner'||result.verified!==true)throw Error();
- token=access;setupAllowed=allowSetup;set('verified');
+ token=access;setMode(result);setupAllowed=allowSetup;set(modeActive()?'verifiedLive':'verified');
  }catch{if(check===generation){token=null;set('denied');}}
 }
 by('ownerForm').addEventListener('submit',async e=>{
@@ -71,7 +79,7 @@ by('setupPassword').addEventListener('submit',async e=>{
   const verified=await v.json();if(!v.ok||verified.verified!==true||verified.ownerKind!=='module_owner'||check!==generation||token!==active)throw Error();
   const r=await fetch(BASE+'/auth/v1/user',{method:'PUT',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body:JSON.stringify({password}),credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
   if(!r.ok||check!==generation)throw Error();
-  closeDashboard();token=null;setupAllowed=false;generation++;set('passwordSet');
+  closeDashboard();standaloneExpiry=null;token=null;setupAllowed=false;generation++;set('passwordSet');
   // Best-effort revoke the onboarding session; never persist or print either credential.
   try{await fetch(BASE+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});}catch{}
  }catch{if(check===generation)set('passwordError');}finally{by('savePassword').disabled=false;}
@@ -83,10 +91,10 @@ by('dashboardCheck').addEventListener('click',async()=>{
   const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body:JSON.stringify({operation:'dashboard.check'}),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
   const result=await r.json();if(check!==generation||active!==token)return;
   if(!r.ok||result.module!=='TCMS3'||result.ownerKind!=='module_owner'||result.verified!==true||result.dashboardReady!==true||result.roleCount!==12)throw Error();
-  set('dashboardPassed');
+  const wasActive=!!standaloneExpiry;setMode(result);if(wasActive&&!modeActive()){modeEnded();return;}set(modeActive()?'dashboardPassedLive':'dashboardPassed');
  }catch{if(check===generation&&token===active)set('dashboardFailed');}finally{by('dashboardCheck').disabled=false;}
 });
-async function signOut(message='signedOut'){const active=token;closeDashboard();token=null;setupAllowed=false;generation++;set(message);if(active)try{await fetch(BASE+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});}catch{}}
+async function signOut(message='signedOut'){const active=token;closeDashboard();standaloneExpiry=null;token=null;setupAllowed=false;generation++;set(message);if(active)try{await fetch(BASE+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});}catch{}}
 by('signOut').addEventListener('click',()=>signOut());
 by('dashboardLaunch').addEventListener('click',()=>{
  if(!token)return;
@@ -99,10 +107,23 @@ window.addEventListener('message',async e=>{
  const d=e.data,w=child,active=token,check=generation;
  if(!active||!w||e.origin!==DASH_URL.origin||e.source!==w||!childValid()||d?.module!=='TCMS3'||d.version!==1)return;
  if(d.type==='tcms.module.logout'){await signOut();return;}
- if(d.type!=='tcms.module.request'||!REQ_ID.test(d.id)||d.operation!=='dashboard.snapshot'||!d.payload||typeof d.payload!=='object'||Array.isArray(d.payload)||busy)return;
+ if(d.type!=='tcms.module.request'||!REQ_ID.test(d.id)||!LIVE_OPS.has(d.operation)||(!modeActive()&&d.operation!=='dashboard.snapshot')||!d.payload||typeof d.payload!=='object'||Array.isArray(d.payload)||busy)return;
  const reply=(ok,result)=>{if(child===w&&childValid()&&token===active&&generation===check)w.postMessage({module:'TCMS3',version:1,type:'tcms.module.response',id:d.id,ok,...(ok?{result}:{})},DASH_URL.origin)};
  busy=true;
  try{
+  if(modeActive()){
+   const body=JSON.stringify({operation:d.operation,payload:d.payload});if(body.length>256*1024){reply(false);return;}
+   const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(19000)});
+   const v=await r.json();if(child!==w||token!==active||generation!==check)return;
+   if(r.status===401){await signOut('sessionEnded');return;}
+   if(v.error==='TEMPORARY_MODE_EXPIRED'||!modeActive()){modeEnded();return;}
+   if(!r.ok||!Object.hasOwn(v,'result')){reply(false);return;}
+   if(d.operation==='dashboard.snapshot'){
+    if(v.standaloneExpiresAt!==standaloneExpiry||v.result?.ownerKind!=='module_owner'){modeEnded();return;}
+    reply(true,{...v.result,standaloneExpiresAt:v.standaloneExpiresAt,previewOnly:false});
+   }else reply(true,v.result);
+   return;
+  }
   // The preview performs only the existing metadata-only owner readiness check.
   // It never requests private records or writes; the ERP lock contract is not yet verified.
   if(Object.keys(d.payload).some(k=>k!=='role')||(d.payload.role!==undefined&&!PREVIEW_ROLES.includes(d.payload.role))){reply(false);return;}
@@ -115,17 +136,18 @@ window.addEventListener('message',async e=>{
 });
 // Keep the displayed dashboard bound to a live local owner session even when idle.
 window.setInterval?.(async()=>{
- if(!child||child.closed){child=null;return;}
+ if(standaloneExpiry&&!modeActive()){modeEnded();return;}if(!child||child.closed){child=null;return;}
  if(!token||!childValid()){closeDashboard();return;}
  if(heartbeatBusy||busy)return;
  const active=token,check=generation;heartbeatBusy=true;
- try{const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});const v=await r.json();if(!r.ok||v.verified!==true||v.module!=='TCMS3'||v.ownerKind!=='module_owner')throw Error();}
+ try{const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});const v=await r.json();if(!r.ok||v.verified!==true||v.module!=='TCMS3'||v.ownerKind!=='module_owner')throw Error();if(token===active&&generation===check&&standaloneExpiry&&(!v.standaloneActive||v.standaloneExpiresAt!==standaloneExpiry))modeEnded();}
  catch{if(token===active&&generation===check)await signOut('sessionEnded');}finally{heartbeatBusy=false;}
 },20000);
-window.addEventListener('pagehide',()=>{closeDashboard();token=null;setupAllowed=false;generation++;set('ready');});window.addEventListener('pageshow',e=>{if(e.persisted){closeDashboard();token=null;setupAllowed=false;generation++;set('ready');}});
+window.addEventListener('pagehide',()=>{closeDashboard();standaloneExpiry=null;token=null;setupAllowed=false;generation++;set('ready');});window.addEventListener('pageshow',e=>{if(e.persisted){closeDashboard();standaloneExpiry=null;token=null;setupAllowed=false;generation++;set('ready');}});
 const callback=new URLSearchParams(location.hash.slice(1));const access=callback.get('access_token');const type=callback.get('type');
 if(location.hash||location.search)history.replaceState(null,'',location.pathname);
 render();
 if(access&&['invite','magiclink'].includes(type)&&callback.get('token_type')?.toLowerCase()==='bearer')verify(access,true);else if(callback.has('error')||access)set('denied');
 })();
+
 

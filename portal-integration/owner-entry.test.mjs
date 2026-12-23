@@ -4,17 +4,18 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../docs/owner.js',import.meta.url),'utf8');
 const tick=()=>new Promise(r=>setImmediate(r));
-function fixture({hash='',verified=true,otpStatus=200}={}){
- const fields=new Map(),calls=[],events={},messages=[];
+function fixture({hash='',verified=true,otpStatus=200,standalone=false,expired=false}={}){
+ const fields=new Map(),calls=[],events={},messages=[];const expires=new Date(Date.now()+3600000).toISOString(),mode={standaloneActive:standalone,standaloneExpiresAt:expires};
  const el=id=>{if(!fields.has(id))fields.set(id,{id,value:'',hidden:false,disabled:false,handlers:{},reportValidity:()=>true,addEventListener(event,fn){this.handlers[event]=fn;}});return fields.get(id);};
  const child={closed:false,location:{origin:'https://framycb-008991.github.io',pathname:'/FARM_SYSTEM/owner-dashboard/',search:'',hash:''},postMessage(d,o){messages.push({d,o})},close(){this.closed=true},focus(){}};
  const window={addEventListener(k,v){events[k]=v},open(){return child}},document={getElementById:el,querySelectorAll:()=>[],documentElement:{}};
  const fetch=async(url,options)=>{calls.push({url,method:options.method,body:options.body});
  if(url.includes('/auth/v1/otp?'))return Response.json({}, {status:otpStatus});
  if(url.includes('grant_type=password'))return Response.json({access_token:'test-session'});
- if(url.includes('tcms-farm-owner')&&JSON.parse(options.body).operation==='dashboard.check')return Response.json({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:12});
- if(url.includes('tcms-farm-owner')&&JSON.parse(options.body).operation==='dashboard.snapshot')return Response.json({result:{module:'TCMS3',ownerKind:'module_owner',role:'administrator'}});
- if(url.includes('tcms-farm-owner'))return Response.json(verified?{module:'TCMS3',ownerKind:'module_owner',verified:true}:{error:'ACCESS_DENIED'},{status:verified?200:403});
+ if(url.includes('tcms-farm-owner')&&JSON.parse(options.body).operation==='dashboard.check')return Response.json({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:12,...mode});
+ if(url.includes('tcms-farm-owner')&&JSON.parse(options.body).operation==='dashboard.snapshot')return expired?Response.json({error:'TEMPORARY_MODE_EXPIRED'},{status:403}):Response.json({result:{module:'TCMS3',ownerKind:'module_owner',role:'administrator'},standaloneExpiresAt:expires});
+ if(url.includes('tcms-farm-owner')&&JSON.parse(options.body).operation==='plots.create')return expired?Response.json({error:'TEMPORARY_MODE_EXPIRED'},{status:403}):Response.json({result:{plot:{id:'synthetic'}}});
+ if(url.includes('tcms-farm-owner'))return Response.json(verified?{module:'TCMS3',ownerKind:'module_owner',verified:true,...mode}:{error:'ACCESS_DENIED'},{status:verified?200:403});
  return Response.json({});};
  vm.runInNewContext(source,{window,document,fetch,location:{hash,search:'',pathname:'/FARM_SYSTEM/owner.html'},history:{replaceState(){}},URL,URLSearchParams,AbortSignal,encodeURIComponent});
  const submit=async(id,submitter)=>el(id).handlers.submit({preventDefault(){},target:el(id),submitter});
@@ -41,3 +42,13 @@ test('owner-only broker validates exact child, origin, route and operation; forw
  await f.events.message({...e,data:{module:'TCMS3',version:1,type:'tcms.module.logout'}});assert.equal(f.child.closed,true);assert.equal(f.el('dashboardLaunch').hidden,true);
 });
 test('unverified visitor cannot open dashboard broker',async()=>{const f=fixture();f.el('dashboardLaunch').handlers.click();assert.equal(f.el('dashboardLaunch').hidden,true);assert.equal(f.calls.length,0)});
+
+
+test('temporary standalone broker forwards only allowlisted operations, never access changes or credentials',async()=>{
+ const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink',standalone:true});await tick();assert.equal(f.el('dashboardLaunch').textContent,'Open Farm dashboards');assert.equal(f.el('standaloneStatus').hidden,false);f.el('dashboardLaunch').handlers.click();
+ const d={module:'TCMS3',version:1,type:'tcms.module.request',operation:'dashboard.snapshot',payload:{},id:'123e4567-e89b-42d3-a456-426614174000'},e={origin:'https://framycb-008991.github.io',source:f.child,data:d};
+ await f.events.message({...e,data:{...d,operation:'access.decide'}});assert.equal(f.calls.length,1);
+ await f.events.message(e);assert.equal(f.messages[0].d.result.previewOnly,false);
+ await f.events.message({...e,data:{...d,operation:'plots.create',payload:{id:'synthetic'}}});assert.equal(f.messages[1].d.result.plot.id,'synthetic');assert.equal(JSON.stringify(f.messages).includes('test-session'),false);
+});
+test('server expiry closes child and reverts to preview without forwarding records',async()=>{const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink',standalone:true,expired:true});await tick();f.el('dashboardLaunch').handlers.click();await f.events.message({origin:'https://framycb-008991.github.io',source:f.child,data:{module:'TCMS3',version:1,type:'tcms.module.request',id:'123e4567-e89b-42d3-a456-426614174000',operation:'dashboard.snapshot',payload:{}}});assert.equal(f.child.closed,true);assert.equal(f.el('dashboardLaunch').textContent,'Open dashboard preview');assert.equal(f.messages[0].d.type,'tcms.module.closed')});

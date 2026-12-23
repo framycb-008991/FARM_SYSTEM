@@ -1,9 +1,21 @@
 // Owner-only verification endpoint for the independent Farm project.
-// Readiness check exercises the original snapshot authorization without returning farm records.
+// Temporary standalone owner operations explicitly approved for seven days on 2026-12-23.
+// No change to central Portal gateway. Existing owner session check remains mandatory.
 const ORIGIN='https://framycb-008991.github.io';
 const BASE='https://vjzpljgenxmurntkymho.supabase.co';
 const ISSUER=BASE+'/auth/v1';
 const ROLES=['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant'];
+// Fixed expiry, not renewable by the browser or login. The owner hash avoids publishing the UUID.
+const STANDALONE_START=Date.parse('2026-12-23T04:14:12Z');
+const STANDALONE_END=Date.parse('2026-12-30T04:14:12Z');
+const STANDALONE_OWNER_HASH='b2d5f07025453b30440305c4113d0fcaeeb42c60ce2b6e8a19565dac7516655e';
+const STANDALONE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review']);
+const ERROR_STATUS={ACCESS_DENIED:403,ACCESS_PENDING:403,GLOBAL_LOCKED:403,VALIDATION_ERROR:400,CONFLICT:409,NOT_FOUND:404};
+async function standaloneAllowed(actor){
+ const now=Date.now();if(now<STANDALONE_START||now>=STANDALONE_END)return false;
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(actor));
+ return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')===STANDALONE_OWNER_HASH;
+}
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function claims(token) {
  try {const p=token.split('.'); if(p.length!==3)return null;
@@ -25,9 +37,13 @@ Deno.serve(async req=>{
  try{
   if(!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')||!req.body)return respond({error:'VALIDATION_ERROR'},400);
   const reader=req.body.getReader();let size=0,raw='';const decoder=new TextDecoder();
-  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>512){await reader.cancel();return respond({error:'VALIDATION_ERROR'},400);}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>256*1024){await reader.cancel();return respond({error:'VALIDATION_ERROR'},400);}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}
   body=JSON.parse(raw);
-  if(!body||typeof body!=='object'||Array.isArray(body)||!(Object.keys(body).length===0||(Object.keys(body).length===1&&body.operation==='dashboard.check')))return respond({error:'VALIDATION_ERROR'},400);
+  if(!body||typeof body!=='object'||Array.isArray(body))return respond({error:'VALIDATION_ERROR'},400);
+  const keys=Object.keys(body),payload=body.payload;
+  if(keys.length!==0&&!(keys.length===1&&body.operation==='dashboard.check')&&!(keys.length===2&&STANDALONE_OPS.has(body.operation)&&Object.hasOwn(body,'payload')&&payload&&typeof payload==='object'&&!Array.isArray(payload)))return respond({error:'VALIDATION_ERROR'},400);
+  if(body.operation==='dashboard.snapshot'&&(Object.keys(payload).some(k=>k!=='role')||(payload.role!==undefined&&!ROLES.includes(payload.role))))return respond({error:'VALIDATION_ERROR'},400);
+  if(['points.read','plots.read'].includes(body.operation)&&Object.keys(payload).length)return respond({error:'VALIDATION_ERROR'},400);
  }catch{return respond({error:'VALIDATION_ERROR'},400);}
  try{
   // Untrusted decoded claims above are not authority; Auth verifies the signed token here.
@@ -38,6 +54,8 @@ Deno.serve(async req=>{
   const r=await fetch(BASE+'/rest/v1/rpc/tcms3_owner_session_check',{method:'POST',headers:{apikey:key,authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({p_actor:u.id,p_session:c.session_id}),signal:AbortSignal.timeout(5000),redirect:'error'});
   if(!r.ok)return respond({error:'SERVICE_UNAVAILABLE'},503);
   if(await r.json()!==true)return respond({error:'ACCESS_DENIED'},403);
+  const active=await standaloneAllowed(u.id);
+  const status={standaloneActive:active,standaloneExpiresAt:new Date(STANDALONE_END).toISOString()};
   if(body.operation==='dashboard.check'){
    // Use only the verified local issuer and actor, never identity or role from the browser.
    // This is read-only and deliberately returns no snapshot records or identifiers.
@@ -46,8 +64,20 @@ Deno.serve(async req=>{
    const data=await probe.json();
    const roles=data?.roles;
    if(data?.module!=='TCMS3'||data.ownerKind!=='module_owner'||data.userId!==u.id||data.role!=='administrator'||!Array.isArray(roles)||roles.length!==ROLES.length||!ROLES.every(x=>roles.includes(x)))return respond({error:'ACCESS_DENIED'},403);
-   return respond({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:ROLES.length},200);
+   return respond({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:ROLES.length,...status},200);
   }
-  return respond({module:'TCMS3',ownerKind:'module_owner',verified:true},200);
+  if(STANDALONE_OPS.has(body.operation)){
+   // The only exception to the unavailable central lock is this specifically approved owner
+   // and fixed seven-day window. Deny after expiry and never permit access/role grants.
+   if(!active||!await standaloneAllowed(u.id))return respond({error:'TEMPORARY_MODE_EXPIRED'},403);
+   const response=await fetch(BASE+'/rest/v1/rpc/tcms3_dispatch',{method:'POST',headers:{apikey:key,authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:ISSUER,p_actor:u.id,p_global_locked:false,p_operation:body.operation,p_payload:body.payload,p_correlation:crypto.randomUUID()}),cache:'no-store',signal:AbortSignal.timeout(7000),redirect:'error'});
+   if(!response.ok)return respond({error:'SERVICE_UNAVAILABLE'},503);
+   const data=await response.json();
+   if(data?.error){const code=Object.hasOwn(ERROR_STATUS,data.error)?ERROR_STATUS[data.error]:503;return respond({error:code===503?'SERVICE_UNAVAILABLE':data.error},code);}
+   if(body.operation==='dashboard.snapshot'&&(data?.module!=='TCMS3'||data.ownerKind!=='module_owner'||data.userId!==u.id||data.role!==(body.payload.role||'administrator')))return respond({error:'ACCESS_DENIED'},403);
+   return respond({result:data,standaloneExpiresAt:status.standaloneExpiresAt},200);
+  }
+  return respond({module:'TCMS3',ownerKind:'module_owner',verified:true,...status},200);
  }catch{return respond({error:'SERVICE_UNAVAILABLE'},503);}
 });
+

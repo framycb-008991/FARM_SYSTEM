@@ -10,7 +10,7 @@ const roles=['top_management','farm_technician','production_manager','administra
 const map={top_management:'top_management',farm_technician:'farm_technician',production_manager:'production_manager',administrator:'administrator',admin_manager:'admin_ops',finance_compliance_lead:'admin_ops',operations_support_lead:'admin_ops',hr_facility_lead:'admin_ops',driver:'ops_entry',warehouse_assistant:'ops_entry',cook:'ops_entry',cleaning_assistant:'ops_entry'};
 const actor='123e4567-e89b-42d3-a456-426614174000',point='123e4567-e89b-42d3-a456-426614174009';
 const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
-const ctx=await browser.newContext({viewport:{width:1366,height:800}});let calls=[],plots=[],signedIn=false;
+const ctx=await browser.newContext({viewport:{width:1366,height:800}});let calls=[],plots=[],signedIn=false;const expires=new Date(Date.now()+3600000).toISOString(),mode={standaloneActive:true,standaloneExpiresAt:expires};
 try{
  await ctx.route('**/*',async r=>{
   const u=new URL(r.request().url());
@@ -22,11 +22,12 @@ try{
    if(u.pathname!='/functions/v1/tcms-farm-owner')return send({},404);
    if(!signedIn||r.request().headers().authorization!=='Bearer synthetic-owner-session')return send({error:'UNAUTHENTICATED'},401);
    const b=r.request().postDataJSON();calls.push(b);
-   if(!b.operation)return send({module:'TCMS3',ownerKind:'module_owner',verified:true});
-   if(b.operation==='dashboard.check')return send({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:12});
-   if(b.operation==='dashboard.snapshot'){const role=b.payload.role||'administrator';return send({result:{module:'TCMS3',userId:actor,ownerKind:'module_owner',role,roles,authorizedCollections:role==='finance_compliance_lead'?['opsProcurementRequests']:[],records:{},truncated:false}})}
+   if(!b.operation)return send({module:'TCMS3',ownerKind:'module_owner',verified:true,...mode});
+   if(b.operation==='dashboard.check')return send({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:12,...mode});
+   if(b.operation==='dashboard.snapshot'){const role=b.payload.role||'administrator';return send({result:{module:'TCMS3',userId:actor,ownerKind:'module_owner',role,roles,authorizedCollections:role==='finance_compliance_lead'?['opsProcurementRequests']:[],records:{},truncated:false},standaloneExpiresAt:expires})}
    if(b.operation==='points.read')return send({result:[{id:point,name:'Synthetic point'}]});
    if(b.operation==='plots.read')return send({result:{plots}});
+   if(b.operation==='dashboard.record.submit'&&b.payload.collection==='opsProcurementRequests'){const p=b.payload;return send({result:{record:{...p.data,id:p.id,version:1,createdBy:actor,updatedAt:'2026-12-23',status:'v.pendente',syncStatus:'synced'}}})}
    if(b.operation==='plots.create'||b.operation==='plots.update'){const p=b.payload;const row={...p,areaHectares:1,version:p.expectedVersion?p.expectedVersion+1:1};plots=[row];return send({result:{plot:row}})}
    return send({error:'ACCESS_DENIED'},403);
   }
@@ -50,10 +51,14 @@ try{
  await popup.locator('#ownerRoleSelect').selectOption('production_manager');await popup.waitForFunction(()=>TCMSDashboard.session?.role==='production_manager'&&document.body.classList.contains('authenticated'));
  // Live UI uses only the synthetic broker in this test; no production writes.
  await popup.locator('#ownerRoleSelect').selectOption('farm_technician');await popup.waitForFunction(()=>TCMSDashboard.session?.role==='farm_technician'&&document.body.classList.contains('authenticated'));
- assert.match(await popup.locator('#migrationBanner').innerText(),/LAYOUT PREVIEW/);await assert.rejects(popup.evaluate(()=>TCMSDashboard.gis('plots.read')));await popup.locator('[data-tab=ft_map]').click();assert.equal(calls.some(b=>['plots.create','plots.read','dashboard.snapshot','dashboard.record.submit'].includes(b.operation)),false);
+ assert.match(await popup.locator('#migrationBanner').innerText(),/Temporary independent mode/);await popup.locator('[data-tab=ft_map]').click();const m=popup.locator('#ftMapEditor');await m.waitFor();const panel=m.locator('..');await panel.locator('[data-map-field=point] option').waitFor({state:'attached'});await panel.locator('[data-map-action=points]').click();await m.click({position:{x:100,y:100}});await m.click({position:{x:170,y:100}});await m.click({position:{x:150,y:180}});await panel.locator('[data-map-field=name]').fill('Synthetic plot');await panel.locator('[data-map-action=save]').click();
+ for(let i=0;i<30&&!plots.length;i++)await new Promise(r=>setTimeout(r,100));assert.equal(plots[0]?.name,'Synthetic plot');assert(calls.some(b=>b.operation==='plots.create'));
+ await popup.locator('#ownerRoleSelect').selectOption('finance_compliance_lead');await popup.waitForFunction(()=>TCMSDashboard.session?.role==='finance_compliance_lead'&&document.body.classList.contains('authenticated'));
+ await popup.locator('[data-tab=ops_finance]').click();const form=popup.locator('#opsFinanceContent details.unit-add-record');await form.waitFor({state:'visible'});await form.locator('summary').click();const inputs=form.locator('input');for(const [i,v] of ['2026-12-23','Synthetic item','1','Synthetic supplier','10'].entries())await inputs.nth(i).fill(v);await form.locator('button[type=submit]').click();await popup.waitForFunction(()=>MECUZI_DATA.opsProcurementRequests.length===1);assert.equal(await popup.evaluate(()=>MECUZI_DATA.opsProcurementRequests[0].status),'v.pendente');
  await popup.setViewportSize({width:390,height:844});await popup.locator('#ownerRoleSelect').selectOption('driver');await popup.waitForFunction(()=>TCMSDashboard.session?.role==='driver'&&document.body.classList.contains('authenticated'));assert.equal(await popup.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);
  assert(!popup.url().includes('synthetic-owner-session'));assert.deepEqual(errors,[]);
  await page.locator('#signOut').click();await page.locator('#ownerForm').waitFor({state:'visible'});assert.equal(await page.locator('#dashboardLaunch').isVisible(),false);
  await popup.waitForEvent('close',{timeout:5000}).catch(()=>assert(popup.isClosed()));
- console.log('PASS independent owner login, roles, record/write lock, languages, mobile, direct-route lock, logout');
+ console.log('PASS independent owner login, roles, synthetic GIS and procurement edits, languages, mobile, direct-route lock, logout');
 }finally{await ctx.close();await browser.close()}
+

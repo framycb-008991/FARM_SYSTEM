@@ -1,4 +1,4 @@
-name: Publish protected Farm entry and owner dashboard preview
+name: Publish protected Farm entry and temporary owner dashboards
 on:
   push:
     branches: [main]
@@ -50,4 +50,5 @@ jobs:
           path: docs
       - uses: actions/deploy-pages@v4
         id: deployment
+
 
