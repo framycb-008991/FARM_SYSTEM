@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {refineShell} from './design-shell.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.dirname(here),legacy=path.join(root,'antigravity-programming-ai');
@@ -45,6 +46,7 @@ fs.copyFileSync(path.join(here,'node_modules','leaflet','LICENSE'),path.join(out
 fs.cpSync(path.join(leaflet,'images'),path.join(out,'vendor','images'),{recursive:true});
 html=html.replace('</head>','<link rel="stylesheet" href="vendor/leaflet.css"><script src="vendor/leaflet.js"></script></head>');
 html=html.replace('</head>', '<meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data:; connect-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'"></head>');
+html=refineShell(html);
 write('index.html',html);
 let app=read('js/app.js').replace(/, badge: '[^']*'/g,'').replace(/'TZ11244045';/g,"'';");
 app=app.replace(/\s*<option value="TZ112440[^"]+"[^\n]+<\/option>/g,'');
@@ -70,8 +72,10 @@ write('js/i18n.js',i18n);
 const baseStyles=read('css/styles.css').replace(/^[ \t]*@import\s+url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)\s*;/gmi,'');
 if(/@import\b/i.test(baseStyles)||!/^\s*:root\s*\{/m.test(baseStyles)||!baseStyles.includes('--color-primary-dark: #0D3600'))throw Error('Dashboard stylesheet imports or design tokens invalid');
 write('css/styles.css',baseStyles+'\n.migration-banner{color:#38532c;background:#edf5e8;padding:.65rem 1rem;border:1px solid #d0e0c8;border-radius:8px;margin-bottom:1rem}.migration-note{padding:.8rem;color:#586650}.migration-banner+label{display:block;margin:0 0 .8rem}.migration-banner+label[hidden]{display:none!important}.toast-container{pointer-events:none}.app-main-content{min-width:0;overflow-x:clip}.role-interface-container,.tab-pane,.card,.form-grid-2,.form-group{min-width:0;max-width:100%}.form-control{min-width:0;max-width:100%}#pane_ops_reports{position:relative;min-width:0}#pane_ops_reports .card{width:100%;box-sizing:border-box}html,body{max-width:100%;overflow-x:clip}.app-layout{min-width:0;max-width:100%}@media(min-width:901px){.app-layout{display:grid;grid-template-columns:var(--sidebar-width) minmax(0,1fr)}.app-main-content{grid-column:2;margin-left:0;width:100%;max-width:100%}}.unit-add-record{margin:.8rem;padding:.6rem;border:1px solid #d0e0c8;border-radius:8px}.unit-add-record summary{cursor:pointer;font-weight:600}.gis-grid{background:repeating-linear-gradient(0deg,transparent,transparent 49px,#cbd6c8 49px,#cbd6c8 50px),repeating-linear-gradient(90deg,#e9f0e7,#e9f0e7 49px,#cbd6c8 49px,#cbd6c8 50px)}.gis-caption{font-size:12px;color:#485843;margin:8px 0}');
-for(const p of ['read-api.js','dashboard-ui.js','gis-map.js','unit-schema.js'])fs.copyFileSync(path.join(here,p),path.join(out,'js',p));
+fs.appendFileSync(path.join(out,'css/styles.css'),'\n'+fs.readFileSync(path.join(here,'design.css'),'utf8'));
+for(const p of ['read-api.js','dashboard-ui.js','gis-map.js','unit-schema.js','design-ui.js'])fs.copyFileSync(path.join(here,p),path.join(out,'js',p));
 fs.copyFileSync(path.join(legacy,'js','geo.js'),path.join(out,'js','geo.js'));
 for(const p of ['tzu-chi-logo.png','cashew-leaf-thumb.png','cashew-leaf-main.png','cashews-thumb.png','cashews-main.png','icon-search-circle.png'])fs.copyFileSync(path.join(legacy,'images',p),path.join(out,'images',p));
+for(const p of ['farm-aerial.jpg','field-observation.jpg','crop-landscape.jpg'])fs.copyFileSync(path.join(here,'design-assets',p),path.join(out,'images',p));
 console.log('Built original dashboard layout, scoped read/write adapter and no data.js/server.js. Not a public release: '+out);
 
