@@ -32,7 +32,7 @@ async function snapshot(role){if(role!==undefined&&!ROLES.includes(role))throw E
  return current;
  }if(generation!==epoch||closed||!s||s.module!=='TCMS3'||(OWNER_MODE&&(s.previewOnly!==false||!Number.isFinite(Date.parse(s.standaloneExpiresAt))||Date.now()>=Date.parse(s.standaloneExpiresAt)))||!ROLES.includes(s.role)||(OWNER_MODE&&s.ownerKind!=='module_owner')||typeof s.userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.userId)||!Array.isArray(s.roles)||!Array.isArray(s.authorizedCollections)||!s.roles.includes(s.role)||s.roles.some(r=>!ROLES.includes(r))||(!s.ownerKind&&s.roles.length!==1)||(!['module_owner','system_owner',null,undefined].includes(s.ownerKind))||(role&&role!==s.role))throw Error('invalid dashboard response');
  for(const c of COLLECTIONS){const rows=Array.isArray(s.records?.[c])&&s.authorizedCollections.includes(c)?s.records[c]:[];store[c]=rows.slice(0,250).map(x=>clean(x)).filter(x=>x&&typeof x.id==='string'&&safeId.test(x.id))}
- current={role:s.role,roles:s.roles.slice(),sub:s.userId,name:'TCMS',roleKey:'roles.'+s.role,status:'active',ownerKind:s.ownerKind??null,collections:s.authorizedCollections.filter(c=>COLLECTIONS.includes(c)),truncated:s.truncated===true,previewOnly:false,standaloneExpiresAt:OWNER_MODE?s.standaloneExpiresAt:null};return current}
+ current={role:s.role,roles:s.roles.slice(),sub:s.userId,name:'TCMS',roleKey:'roles.'+s.role,status:'active',ownerKind:s.ownerKind??null,collections:s.authorizedCollections.filter(c=>COLLECTIONS.includes(c)),truncated:s.truncated===true,previewOnly:false,standaloneExpiresAt:OWNER_MODE?s.standaloneExpiresAt:null,standaloneMode:OWNER_MODE?s.standaloneMode:null,ownerOperationalWrites:OWNER_MODE&&s.ownerKind==='module_owner'&&s.standaloneMode==='until_portal_integration'&&s.ownerOperationalWrites===true};return current}
 const deny=()=>({ok:false,status:403,error:'migration.unavailable'});
 const read=c=>current&&current.collections.includes(c)?{ok:true,status:200,data:store[c]}:deny();
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -56,11 +56,11 @@ async function write(operation,payload){
  }catch{return failure()}
 }
 function createFieldReport(_,r){
- if(current?.ownerKind||current?.role!=='farm_technician'||!r||!UUID.test(r.id)||!store.fields.some(f=>f.id===r.fieldId)||!['harvest','inspection','planting','issue'].includes(r.reportType)||!Number.isFinite(r.data?.qtyKg)||r.data.qtyKg<0||r.data.qtyKg>1e9||typeof r.data.notes!=='string'||r.data.notes.length>2000)return deny();
+ if((current?.ownerKind&&!current?.ownerOperationalWrites)||current?.role!=='farm_technician'||!r||!UUID.test(r.id)||!store.fields.some(f=>f.id===r.fieldId)||!['harvest','inspection','planting','issue'].includes(r.reportType)||!Number.isFinite(r.data?.qtyKg)||r.data.qtyKg<0||r.data.qtyKg>1e9||typeof r.data.notes!=='string'||r.data.notes.length>2000)return deny();
  return write('dashboard.record.submit',{collection:'fieldReports',id:r.id,fieldId:r.fieldId,reportType:r.reportType,qtyKg:r.data.qtyKg,notes:r.data.notes});
 }
 function submitOpsEntry(_,r){
- if(!r||!current||current.ownerKind||current.role!==formRoles[r.formId]||!UUID.test(r.id)||!r.data||typeof r.data!=='object'||Array.isArray(r.data))return deny();
+ if(!r||!current||(current.ownerKind&&!current.ownerOperationalWrites)||current.role!==formRoles[r.formId]||!UUID.test(r.id)||!r.data||typeof r.data!=='object'||Array.isArray(r.data))return deny();
  return write('dashboard.record.submit',{collection:'opsEntries',id:r.id,formId:r.formId,data:r.data});
 }
 function review(collection,id,decision){

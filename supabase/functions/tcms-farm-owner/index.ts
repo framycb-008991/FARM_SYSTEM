@@ -1,18 +1,15 @@
 // Owner-only verification endpoint for the independent Farm project.
-// Temporary standalone owner operations explicitly approved for seven days on 2026-12-23.
+// Independent verified owner access approved until Portal integration is completed.
 // No change to central Portal gateway. Existing owner session check remains mandatory.
 const ORIGIN='https://framycb-008991.github.io';
 const BASE='https://vjzpljgenxmurntkymho.supabase.co';
 const ISSUER=BASE+'/auth/v1';
 const ROLES=['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant'];
-// Fixed expiry, not renewable by the browser or login. The owner hash avoids publishing the UUID.
-const STANDALONE_START=Date.parse('2026-12-23T04:14:12Z');
-const STANDALONE_END=Date.parse('2026-12-30T04:14:12Z');
+// The existing owner hash is pinned; a server-only control closes independent access at cutover.
 const STANDALONE_OWNER_HASH='b2d5f07025453b30440305c4113d0fcaeeb42c60ce2b6e8a19565dac7516655e';
 const STANDALONE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review']);
 const ERROR_STATUS={ACCESS_DENIED:403,ACCESS_PENDING:403,GLOBAL_LOCKED:403,VALIDATION_ERROR:400,CONFLICT:409,NOT_FOUND:404};
 async function standaloneAllowed(actor){
- const now=Date.now();if(now<STANDALONE_START||now>=STANDALONE_END)return false;
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(actor));
  return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')===STANDALONE_OWNER_HASH;
 }
@@ -54,8 +51,13 @@ Deno.serve(async req=>{
   const r=await fetch(BASE+'/rest/v1/rpc/tcms3_owner_session_check',{method:'POST',headers:{apikey:key,authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({p_actor:u.id,p_session:c.session_id}),signal:AbortSignal.timeout(5000),redirect:'error'});
   if(!r.ok)return respond({error:'SERVICE_UNAVAILABLE'},503);
   if(await r.json()!==true)return respond({error:'ACCESS_DENIED'},403);
-  const active=await standaloneAllowed(u.id);
-  const status={standaloneActive:active,standaloneExpiresAt:new Date(STANDALONE_END).toISOString()};
+  let active=false;
+  if(await standaloneAllowed(u.id)){
+   const gate=await fetch(BASE+'/rest/v1/rpc/tcms3_owner_independent_enabled',{method:'POST',headers:{apikey:key,authorization:'Bearer '+key,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000),redirect:'error'});
+   if(!gate.ok)return respond({error:'SERVICE_UNAVAILABLE'},503);
+   active=await gate.json()===true;
+  }
+  const status={standaloneActive:active,standaloneExpiresAt:new Date(c.exp*1000).toISOString(),standaloneMode:'until_portal_integration'};
   if(body.operation==='dashboard.check'){
    // Use only the verified local issuer and actor, never identity or role from the browser.
    // This is read-only and deliberately returns no snapshot records or identifiers.
@@ -68,14 +70,14 @@ Deno.serve(async req=>{
   }
   if(STANDALONE_OPS.has(body.operation)){
    // The only exception to the unavailable central lock is this specifically approved owner
-   // and fixed seven-day window. Deny after expiry and never permit access/role grants.
-   if(!active||!await standaloneAllowed(u.id))return respond({error:'TEMPORARY_MODE_EXPIRED'},403);
+   // while the server-side handover control is enabled. Never permit access/role grants.
+   if(!active)return respond({error:'TEMPORARY_MODE_EXPIRED'},403);
    const response=await fetch(BASE+'/rest/v1/rpc/tcms3_dispatch',{method:'POST',headers:{apikey:key,authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:ISSUER,p_actor:u.id,p_global_locked:false,p_operation:body.operation,p_payload:body.payload,p_correlation:crypto.randomUUID()}),cache:'no-store',signal:AbortSignal.timeout(7000),redirect:'error'});
    if(!response.ok)return respond({error:'SERVICE_UNAVAILABLE'},503);
    const data=await response.json();
    if(data?.error){const code=Object.hasOwn(ERROR_STATUS,data.error)?ERROR_STATUS[data.error]:503;return respond({error:code===503?'SERVICE_UNAVAILABLE':data.error},code);}
    if(body.operation==='dashboard.snapshot'&&(data?.module!=='TCMS3'||data.ownerKind!=='module_owner'||data.userId!==u.id||data.role!==(body.payload.role||'administrator')))return respond({error:'ACCESS_DENIED'},403);
-   return respond({result:data,standaloneExpiresAt:status.standaloneExpiresAt},200);
+   return respond({result:data,standaloneExpiresAt:status.standaloneExpiresAt,standaloneMode:status.standaloneMode,ownerOperationalWrites:true},200);
   }
   return respond({module:'TCMS3',ownerKind:'module_owner',verified:true,...status},200);
  }catch{return respond({error:'SERVICE_UNAVAILABLE'},503);}
