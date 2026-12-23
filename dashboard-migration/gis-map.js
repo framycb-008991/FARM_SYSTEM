@@ -69,6 +69,8 @@
     setTimeout(() => whenLeafletReady(containerId, cb, attempts - 1), 300);
   }
 
+  function refreshMapSize(inst){setTimeout(()=>{if(Object.values(instances).includes(inst))inst.map.invalidateSize({animate:false, pan:false})},50)}
+
   function initBase(containerId) {
     if (instances[containerId]) return instances[containerId];
     const map = L.map(containerId, {
@@ -77,6 +79,9 @@
       minZoom: 3,
       maxZoom: MAP_MAX_ZOOM,
       zoomControl: true,
+      zoomAnimation: false,
+      fadeAnimation: false,
+      markerZoomAnimation: false,
       zoomSnap: 1,
       zoomDelta: 1
     });
@@ -100,7 +105,7 @@
     // Keep every map focused on the configured farm location. Fitting to
     // stored plot bounds could move the viewport away from the requested
     // coordinates when existing plots are elsewhere in the dataset.
-    if(plots.length&&gj.getBounds().isValid())inst.map.fitBounds(gj.getBounds(),{maxZoom:19,padding:[15,15]});
+    if(plots.length&&gj.getBounds().isValid())inst.map.fitBounds(gj.getBounds(),{maxZoom:19,padding:[15,15],animate:false});
     return plots;
   }
 
@@ -150,7 +155,7 @@
   async function initEditorInner(containerId) {
     if(!TCMSDashboard.session)return;
     const inst = initBase(containerId);
-    if (inst.editor) { setTimeout(() => inst.map.invalidateSize(), 50); return inst; }
+    if (inst.editor) { refreshMapSize(inst); return inst; }
 
     const container = document.getElementById(containerId).parentElement;
     inst.caption=caption(container);
@@ -279,14 +284,14 @@
       }catch{if(TCMSDashboard.session===boundSession)showToast(unavailable(),'warning')}
       finally{ed.busy=false;save.disabled=!ed.pointIds.length}
     });
-    setTimeout(() => inst.map.invalidateSize(), 50);
+    refreshMapSize(inst);
     await renderPlots(inst, loadForEdit).catch(() => showToast(unavailable(),'warning'));
     refreshQueueBadge();
     return inst;
   }
 
   function pause(){for(const inst of Object.values(instances)){inst.editor?.stopGps?.();if(inst.editor)inst.editor.drawing=null}}
-  function clear(){pause();for(const [id,inst] of Object.entries(instances)){const el=document.getElementById(id);inst.map.remove();inst.caption?.remove();el?.parentElement?.querySelector('.map-toolbar')?.remove();el?.parentElement?.querySelector('.map-meta-form')?.remove();delete instances[id]}}
+  function clear(){pause();for(const [id,inst] of Object.entries(instances)){const el=document.getElementById(id);delete instances[id];inst.map.stop();inst.map.remove();inst.caption?.remove();el?.parentElement?.querySelector('.map-toolbar')?.remove();el?.parentElement?.querySelector('.map-meta-form')?.remove()}}
   global.addEventListener('tcms-dashboard-cleared',clear);
   global.addEventListener('pagehide',clear);
   global.FarmMap = { initReadOnly, initEditor, flushQueue, readQueue,pause,clear };
