@@ -1,0 +1,47 @@
+do $test$
+declare i text:='https://crop-migration-test.invalid'; pm uuid:=gen_random_uuid(); reviewer uuid:=gen_random_uuid(); tech uuid:=gen_random_uuid(); other uuid:=gen_random_uuid(); exec_user uuid:=gen_random_uuid(); pt uuid; pt2 uuid; fid text:=gen_random_uuid()::text; f2 text:=gen_random_uuid()::text; cid text:=gen_random_uuid()::text; hid text:=gen_random_uuid()::text; rid text:=gen_random_uuid()::text; flagged text:=gen_random_uuid()::text; pending text:=gen_random_uuid()::text; req jsonb; r jsonb; review jsonb;
+begin
+ begin
+ select id into pt from farm_private.production_points where active order by code limit 1;select id into pt2 from farm_private.production_points where active and id<>pt order by code limit 1;
+ if pt is null or pt2 is null then raise exception 'test requires two active points';end if;
+ insert into farm_private.memberships(identity_issuer,portal_user_id,state) values(i,pm,'approved'),(i,reviewer,'approved'),(i,tech,'approved'),(i,other,'approved'),(i,exec_user,'approved');
+ insert into farm_private.dashboard_role_assignments(identity_issuer,portal_user_id,role_name) values(i,pm,'production_manager'),(i,reviewer,'production_manager'),(i,tech,'farm_technician'),(i,other,'production_manager'),(i,exec_user,'top_management');
+ insert into farm_private.membership_grants(identity_issuer,portal_user_id,capability,production_point_id) select i,u,c,pt from unnest(array[pm,reviewer,tech,exec_user]) u cross join unnest(array['farm.points.read','farm.plots.read']) c;
+ insert into farm_private.membership_grants(identity_issuer,portal_user_id,capability,production_point_id) values(i,other,'farm.points.read',pt2),(i,other,'farm.plots.read',pt2);
+ insert into farm_private.plots(id,production_point_id,name,geometry,area_hectares,status,created_by,updated_by) values(fid,pt,'ROLLBACK TEST PLOT','{"type":"Polygon","coordinates":[[[34,-19],[34.001,-19],[34.001,-19.001],[34,-19]]]}'::jsonb,1,'active',i,i),(f2,pt2,'ROLLBACK OTHER PLOT','{"type":"Polygon","coordinates":[[[34,-19],[34.001,-19],[34.001,-19.001],[34,-19]]]}'::jsonb,1,'active',i,i);
+ insert into farm_private.crop_records(id,plot_id,crop_type,planting_date,updated_by) values('CR-'||fid,fid,'Original mapped crop','2026-02-01',i);
+ insert into farm_private.dashboard_records(collection,record_id,production_point_id,subject_issuer,subject_id,data,source_ref,import_state) values('fields',fid,pt,i,tech,'{"nameKey":"ROLLBACK TEST PLOT"}',i,'verified');
+ req:=jsonb_build_object('collection','cropCycles','id',cid,'data',jsonb_build_object('fieldId',fid,'kind','plan','cropType','Test crop','variety','Test variety','plantingDate','2026-12-01','expectedHarvestDate','2027-02-01','completedDate',null,'targetKg',200));
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',req,gen_random_uuid());if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'technician cycle grant %',r;end if;
+ r:=public.tcms3_dispatch(i,other,false,'dashboard.record.submit',req,gen_random_uuid());if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'out of scope %',r;end if;
+ r:=public.tcms3_dispatch(i,pm,false,'dashboard.record.submit',req,gen_random_uuid());if r->'record'->>'reviewStatus' is distinct from 'pending_review' then raise exception 'plan %',r;end if;
+ r:=public.tcms3_dispatch(i,pm,false,'dashboard.record.submit',req,gen_random_uuid());if r->>'deduplicated' is distinct from 'true' then raise exception 'dedupe %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.snapshot','{}',gen_random_uuid());if exists(select 1 from jsonb_array_elements(coalesce(r->'records'->'cropCycleOptions','[]'::jsonb)) a where a->>'id'=cid) then raise exception 'pending cycle exposed';end if;
+ review:=jsonb_build_object('collection','cropCycles','id',cid,'decision','approved','expectedVersion',1);
+ r:=public.tcms3_dispatch(i,pm,false,'dashboard.record.review',review,gen_random_uuid());if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'self approval %',r;end if;
+ r:=public.tcms3_dispatch(i,other,false,'dashboard.record.review',review,gen_random_uuid());if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'cross point review %',r;end if;
+ r:=public.tcms3_dispatch(i,reviewer,false,'dashboard.record.review',review,gen_random_uuid());if r->'record'->>'reviewStatus' is distinct from 'approved' then raise exception 'plan review %',r;end if;
+ r:=public.tcms3_dispatch(i,reviewer,false,'dashboard.record.review',review,gen_random_uuid());if r->>'error' is distinct from 'CONFLICT' then raise exception 'repeat review %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.snapshot','{}',gen_random_uuid());if not exists(select 1 from jsonb_array_elements(coalesce(r->'records'->'cropCycleOptions','[]'::jsonb)) a where a->>'id'=cid and not(a ? 'targetKg')) then raise exception 'approved minimal catalog %',r;end if;
+ req:=jsonb_build_object('collection','cropCycles','id',hid,'data',jsonb_build_object('fieldId',fid,'kind','history','cropType','Historical test crop','variety','','plantingDate','2026-01-01','expectedHarvestDate',null,'completedDate','2026-03-01','targetKg',null));
+ r:=public.tcms3_dispatch(i,pm,false,'dashboard.record.submit',req,gen_random_uuid());if r->'record'->>'kind' is distinct from 'history' then raise exception 'historical cycle %',r;end if;
+ r:=public.tcms3_dispatch(i,reviewer,false,'dashboard.record.review',review||jsonb_build_object('id',hid),gen_random_uuid());if r->'record'->>'reviewStatus' is distinct from 'approved' then raise exception 'history review %',r;end if;
+ req:=jsonb_build_object('collection','fieldReports','id',rid,'fieldId',fid,'reportType','harvest','qtyKg',15,'notes','rollback test','harvestDate','2026-12-20','cycleId',cid);
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',req,gen_random_uuid());if r->'record'->>'cropKey' is distinct from 'Test crop' or r->'record'->>'harvestDate' is distinct from '2026-12-20' then raise exception 'harvest capture %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',req,gen_random_uuid());if r->>'deduplicated' is distinct from 'true' then raise exception 'harvest dedup %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',req||jsonb_build_object('id',gen_random_uuid()::text,'cycleId',hid),gen_random_uuid());if r->>'error' is distinct from 'VALIDATION_ERROR' then raise exception 'history outside date %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',req||jsonb_build_object('id',gen_random_uuid()::text,'harvestDate','2099-01-01'),gen_random_uuid());if r->>'error' is distinct from 'VALIDATION_ERROR' then raise exception 'future harvest %',r;end if;
+ r:=public.tcms3_dispatch(i,exec_user,false,'dashboard.snapshot','{}',gen_random_uuid());if coalesce(jsonb_array_length(r->'records'->'harvestSummary'),0)<>0 then raise exception 'pending harvest counted %',r;end if;
+ r:=public.tcms3_dispatch(i,reviewer,false,'dashboard.record.review',jsonb_build_object('collection','fieldReports','id',rid,'decision','approved','expectedVersion',1),gen_random_uuid());if r->'record'->>'reviewStatus' is distinct from 'approved' then raise exception 'harvest review %',r;end if;
+ r:=public.tcms3_dispatch(i,tech,false,'dashboard.record.submit',req||jsonb_build_object('id',flagged),gen_random_uuid());if r->'record'->>'reviewStatus' is distinct from 'pending_review' then raise exception 'flag setup %',r;end if;
+ r:=public.tcms3_dispatch(i,reviewer,false,'dashboard.record.review',jsonb_build_object('collection','fieldReports','id',flagged,'decision','flagged','expectedVersion',1),gen_random_uuid());if r->'record'->>'reviewStatus' is distinct from 'flagged' then raise exception 'flag review %',r;end if;
+ update farm_private.crop_records set crop_type='Changed current map' where plot_id=fid;
+ r:=public.tcms3_dispatch(i,exec_user,false,'dashboard.snapshot','{}',gen_random_uuid());
+ if not exists(select 1 from jsonb_array_elements(coalesce(r->'records'->'harvestSummary','[]'::jsonb)) a where a->>'fieldId'=fid and a->>'cropKey'='Test crop' and (a->>'quantityKg')::numeric=15 and (a->>'reportCount')::int=1 and a->>'period'='2026-12') or r->'authorizedCollections' ? 'fieldReports' then raise exception 'approved summary %',r;end if;
+ r:=public.tcms3_dispatch(i,other,false,'dashboard.snapshot','{}',gen_random_uuid());if exists(select 1 from jsonb_array_elements(coalesce(r->'records'->'harvestSummary','[]'::jsonb)) a where a->>'fieldId'=fid) then raise exception 'cross scope summary';end if;
+ if has_function_privilege('authenticated','farm_private.dashboard_crop_cycle_write(text,uuid,text,jsonb,uuid)','execute') then raise exception 'function exposed';end if;
+ raise sqlstate 'P0099';
+ exception when sqlstate 'P0099' then null;
+ end;
+ if exists(select 1 from farm_private.dashboard_records where record_id in(cid,hid,rid,flagged,fid)) or exists(select 1 from farm_private.plots where id in(fid,f2)) or exists(select 1 from farm_private.memberships where identity_issuer=i) then raise exception 'rollback failure';end if;
+end $test$;
