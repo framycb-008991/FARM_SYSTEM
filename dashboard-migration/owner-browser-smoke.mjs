@@ -46,6 +46,8 @@ try{
  await page.locator('#dashboardLaunch').waitFor({state:'visible'});const popupPromise=page.waitForEvent('popup');await page.locator('#dashboardLaunch').click();const popup=await popupPromise;
  const errors=[];popup.on('pageerror',e=>errors.push(e.message));await popup.waitForSelector('body.authenticated',{timeout:15000});
  assert(await popup.locator('#ownerRoleWrap').isVisible());
+ const design=await popup.evaluate(()=>({primary:getComputedStyle(document.documentElement).getPropertyValue('--color-primary-dark').trim(),font:getComputedStyle(document.body).fontFamily,sidebar:getComputedStyle(document.documentElement).getPropertyValue('--sidebar-width').trim()}));
+ assert.equal(design.primary.toUpperCase(),'#0D3600','brand palette must survive the build');assert.match(design.font,/Poppins/,'body must use the farm design system');assert.equal(design.sidebar,'250px','desktop sidebar design token must survive the build');
  for(const role of roles){await popup.locator('#ownerRoleSelect').selectOption(role);await popup.waitForFunction(r=>TCMSDashboard.session?.role===r&&document.body.classList.contains('authenticated'),role,{timeout:15000});assert(await popup.locator('#interface_'+map[role]).isVisible(),role);console.log('PASS independent owner role',role)}
  for(const locale of ['pt-MZ','zh-TW','en-GB']){await popup.locator('#langSelect').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}))},locale);assert.equal(await popup.evaluate(()=>currentLocale),locale)}
  await popup.locator('#ownerRoleSelect').selectOption('production_manager');await popup.waitForFunction(()=>TCMSDashboard.session?.role==='production_manager'&&document.body.classList.contains('authenticated'));
