@@ -54,7 +54,7 @@ function requestId(payload){const key=JSON.stringify(payload);if(!retryIds.has(k
 function formLabels(){for(const b of document.querySelectorAll('#ftReportForm button[type=submit] span:first-child,#opsEntryFormContent button[type=submit] span:first-child')){b.removeAttribute('data-i18n');b.textContent=wcopy().save}
  for(const b of document.querySelectorAll('#ftFormOfflineBadge,#opsEntryFormContent .badge-neutral')){if(b.id==='ftFormOfflineBadge'||b.closest('.card-header')){b.removeAttribute('data-i18n');b.textContent=wcopy().online}}
 }
-const renderFieldsOriginal=renderOpsEntryFields;renderOpsEntryFields=(role,id)=>{renderFieldsOriginal(role,id);formLabels()};
+const renderFieldsOriginal=renderOpsEntryFields;renderOpsEntryFields=(role,id)=>{renderFieldsOriginal(role,id);formLabels();if(role==='warehouse_assistant'&&['stock_movement','daily_count'].includes(id)){const note=document.createElement('p');note.className='migration-note';note.textContent=unitText('This is an operational report, not a stock posting. Register and approve movements in the Warehouse Ledger to update inventory.','Este é um registo operacional, não um lançamento de stock. Registe e aprove movimentos no Livro de Armazém para actualizar o inventário.','這是作業紀錄，不會更新庫存。請在倉庫帳簿登記並核准異動。');byId('opsEntryFormContent')?.prepend(note)}};
 renderFieldSelectOptions=()=>{const select=byId('reportFieldSelect');if(!select)return;select.replaceChildren();for(const f of MECUZI_DATA.fields){const o=document.createElement('option');o.value=f.id;o.textContent=(f.name||t(f.nameKey||f.id))+' ('+(f.areaHa??'—')+' ha)';select.append(o)}};
 async function saveForm(e,method,payload,after){if(inFlight)return;const session=TCMSDashboard.session;if(!session||(session.ownerKind&&!session.ownerOperationalWrites)){disabled();return}const [key,id]=requestId(payload);const button=e.target.querySelector('button[type=submit]');inFlight=true;if(button)button.disabled=true;
  try{const r=await method(null,{...payload,id});if(TCMSDashboard.session!==session)return;if(!r.ok){showToast(wcopy().uncertain,'error');return}retryIds.delete(key);e.target.reset();showToast(wcopy().saved,'success');after()}finally{inFlight=false;if(button)button.disabled=false}}
@@ -67,9 +67,10 @@ async function reviewRecord(method,id,decision,after){if(inFlight)return;const s
 approveReport=id=>reviewRecord(MockAPI.reviewFieldReport,id,'approved',renderPmReviewQueue);
 flagReport=id=>reviewRecord(MockAPI.reviewFieldReport,id,'flagged',renderPmReviewQueue);
 reviewOpsEntry=(id,decision,section)=>reviewRecord(MockAPI.reviewOpsSubmission,id,decision,()=>renderOpsSection(section,{operations:'opsOperationsContent',hr_services:'opsHrContent'}[section],AppState.currentRole));
-// Add record intake at the original unit tables. No payment execution, payroll or stock posting.
+// Add record intake at original unit tables; warehouse stock posts only after independent approval.
 const unitText=(en,pt,zh)=>currentLocale==='pt-MZ'?pt:currentLocale==='zh-TW'?zh:en;
 const unitStatuses=['v.em_curso','v.excedido','v.desvio_15','v.pago','v.pendente','v.conforme','v.divergencia','v.submetido','v.pronto','v.rascunho','v.ok','v.stock_baixo','v.distribuido','v.concluido','v.secagem','v.rececao_triagem','v.armazenado','v.normal','v.anomalia_120','v.encaminhado','v.envio_mensal','v.agendado','v.servido','v.repor_breve','v.parcial'];
+const ledgerView=OPS_SECTIONS.operations.find(v=>v.entity==='warehouse_ledger_entry');if(ledgerView)ledgerView.reviewable=true;
 const oldOpsSection=renderOpsSection;
 renderOpsSection=async(section,containerId,role)=>{
  const session=TCMSDashboard.session;if(!session||session.role!==role)return;
@@ -79,23 +80,27 @@ renderOpsSection=async(section,containerId,role)=>{
  for(const [index,view] of OPS_SECTIONS[section].entries()){
   const col=unitCollectionName(view.entity),definition=TCMSUnitSchema[col],card=cards[index];
   if(!definition||!card||!session.collections.includes(col)||role!=='admin_manager'&&ADMIN_OPS_UNIT_LEAD_ROLE[section]!==role)continue;
-  const panel=document.createElement('details'),summary=document.createElement('summary');summary.textContent=unitText('Add verified record','Adicionar registo','新增紀錄');panel.className='unit-add-record';panel.append(summary);
+  const panel=document.createElement('details'),summary=document.createElement('summary');summary.textContent=unitText('Add verified record','Adicionar registo','新增紀錄');panel.className='unit-add-record';panel.dataset.unitCollection=col;panel.append(summary);
+  if(col==='opsWarehouseLedger'||col==='opsStockReconciliations'){const note=document.createElement('p');note.className='migration-note';note.textContent=col==='opsWarehouseLedger'?unitText('Request a movement for a registered item. Stock changes only after approval by a different authorized reviewer; balance is calculated by the server.','Solicite um movimento de um artigo registado. O saldo só muda após aprovação por outro revisor autorizado; é calculado pelo servidor.','選擇已登記庫存品項。由另一位授權審核者核准後才更新庫存，餘額由伺服器計算。'):unitText('Enter the physical count and valuation. The system quantity is captured from inventory at submission; reconciliation does not adjust stock.','Introduza a contagem física e o valor. A quantidade do sistema é obtida do inventário no envio; a reconciliação não altera o stock.','輸入實際盤點數與金額。系統數量於提交時從庫存取得；盤點不調整庫存。');panel.append(note)}
   const form=document.createElement('form');form.dataset.unitForm='1';form.className='map-meta-form';const controls={};
   for(const [key,type] of Object.entries(definition.fields)){
-   const label=document.createElement('label');label.className='form-label';label.textContent=t(view.cols.find(c=>c.f===key)?.h||key);
+   const label=document.createElement('label');label.className='form-label';label.textContent=type==='inventory'?unitText('Registered inventory item','Artigo em inventário','已登記庫存品項'):t(view.cols.find(c=>c.f===key)?.h||key);
    const values=type==='status'?unitStatuses:type==='movement'?['v.entrada','v.saida']:type==='priority'?['v.baixa','v.media','v.alta']:null;
-   const input=document.createElement(values?'select':'input');input.className='form-control';input.required=true;
-   if(values){for(const val of values){const option=document.createElement('option');option.value=val;option.textContent=t(val);input.append(option)}}
+   const input=document.createElement(values||type==='inventory'?'select':'input');input.className='form-control';input.required=true;
+   if(type==='inventory'){const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=unitText('Select an item','Seleccionar artigo','選擇品項');input.append(placeholder);const catalog=session.collections.includes('opsInventory')?MECUZI_DATA.opsInventory:MECUZI_DATA.inventoryStockOptions;for(const row of catalog||[]){const opt=document.createElement('option');opt.value=row.id;opt.textContent=[row.item,row.unit,row.category,'#'+row.id.slice(-8)].filter(Boolean).join(' · ');input.append(opt)}}
+   else if(values){for(const val of values){const option=document.createElement('option');option.value=val;option.textContent=t(val);input.append(option)}}
    else if(['money','number','integer','percent'].includes(type)){input.type='number';input.min='0';input.max=type==='percent'?'100':'1000000000';input.step=type==='integer'?'1':type==='money'?'0.01':'any'}
    else{input.type=type==='month'?'month':type==='date'?'date':'text';input.maxLength=500}
    label.append(input);form.append(label);controls[key]=[input,type];
   }
-  const button=document.createElement('button');button.type='submit';button.className='btn btn-primary';button.textContent=wcopy().save;form.append(button);
+  const button=document.createElement('button');button.type='submit';button.className='btn btn-primary';button.textContent=col==='opsWarehouseLedger'?unitText('Submit for approval','Submeter para aprovação','送交審核'):wcopy().save;form.append(button);
+  if(controls.inventoryId&&controls.inventoryId[0].options.length<=1){button.disabled=true;const note=document.createElement('p');note.className='migration-note';note.textContent=unitText('No registered inventory items. Create an inventory record first.','Sem artigos registados. Crie primeiro um registo de inventário.','尚無庫存品項。請先建立庫存紀錄。');panel.append(note)}
   form.addEventListener('submit',async e=>{e.preventDefault();if(inFlight||TCMSDashboard.session!==session||!form.reportValidity())return;
    const data={};for(const [key,[input,type]] of Object.entries(controls))data[key]=['money','number','integer','percent'].includes(type)?Number(input.value):input.value.trim();
    const [key,id]=requestId({collection:col,data});inFlight=true;button.disabled=true;
    try{const res=await MockAPI.createUnitRecord(null,view.entity,{id,data});if(TCMSDashboard.session!==session)return;if(!res.ok){showToast(wcopy().uncertain,'warning');return}retryIds.delete(key);showToast(wcopy().saved,'success');await renderOpsSection(section,containerId,role)}finally{inFlight=false;button.disabled=false}
   });panel.append(form);card.append(panel);
+  if(col==='opsWarehouseLedger')for(const button of card.querySelectorAll('button[onclick^="reviewOpsRecord("]')){const action=button.getAttribute('onclick')||'';if(MECUZI_DATA.opsWarehouseLedger.some(row=>row.createdBy===session.sub&&action.includes("'"+row.id+"'"))){button.disabled=true;button.title=unitText('A different reviewer must approve your request.','Outro revisor deve aprovar o pedido.','必須由另一位審核者核准。')}}
  }
 };
 reviewOpsRecord=(entity,id,decision,section)=>reviewRecord((_,rid,d)=>MockAPI.reviewUnitRecord(null,entity,rid,d),id,decision,()=>renderOpsSection(section,{finance:'opsFinanceContent',operations:'opsOperationsContent',hr_services:'opsHrContent'}[section],AppState.currentRole));

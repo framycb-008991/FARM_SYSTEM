@@ -2,11 +2,11 @@
 (function(global){
 'use strict';
 const OWNER_MODE=/^\/FARM_SYSTEM\/owner-dashboard\/(?:index\.html)?$/.test(global.location?.pathname||'');
-const ORIGIN=OWNER_MODE?'https://framycb-008991.github.io':'https://fernandocossa-bot.github.io',ROLES=["top_management","farm_technician","production_manager","administrator","admin_manager","finance_compliance_lead","operations_support_lead","hr_facility_lead","driver","warehouse_assistant","cook","cleaning_assistant"],COLLECTIONS=["employees","auditLogs","fields","cropCycles","fieldReports","yieldData","weatherReadings","fireHotspots","fireDangerReadings","climateAlerts","scorecards","opsBudgetLines","opsPayments","opsCostEntries","opsProcurementRequests","opsStockReconciliations","opsCashReconciliations","opsFinancialReports","opsDocuments","opsInventory","opsFieldRequisitions","opsPostharvestBatches","opsTransportLogs","opsWarehouseLedger","opsBoreholeReadings","opsWasteLogs","opsHarvestTasks","opsMealLogs","opsKitchenStock","opsWellbeingNotes","opsHygieneChecklists","opsFirstAidLogs","opsMaintenanceTickets","opsEntries","climateAlertThresholds","smsOutbox","sopChunks","aiAuditLogs"];
+const ORIGIN=OWNER_MODE?'https://framycb-008991.github.io':'https://fernandocossa-bot.github.io',ROLES=["top_management","farm_technician","production_manager","administrator","admin_manager","finance_compliance_lead","operations_support_lead","hr_facility_lead","driver","warehouse_assistant","cook","cleaning_assistant"],COLLECTIONS=["employees","auditLogs","fields","cropCycles","fieldReports","yieldData","weatherReadings","fireHotspots","fireDangerReadings","climateAlerts","scorecards","opsBudgetLines","opsPayments","opsCostEntries","opsProcurementRequests","opsStockReconciliations","opsCashReconciliations","opsFinancialReports","opsDocuments","opsInventory","opsFieldRequisitions","opsPostharvestBatches","opsTransportLogs","opsWarehouseLedger","inventoryStockOptions","opsBoreholeReadings","opsWasteLogs","opsHarvestTasks","opsMealLogs","opsKitchenStock","opsWellbeingNotes","opsHygieneChecklists","opsFirstAidLogs","opsMaintenanceTickets","opsEntries","climateAlertThresholds","smsOutbox","sopChunks","aiAuditLogs"];
 const ROUTES={top_management:'management',farm_technician:'technician',production_manager:'production',administrator:'admin',admin_manager:'ops',finance_compliance_lead:'ops',operations_support_lead:'ops',hr_facility_lead:'ops',driver:'entry',warehouse_assistant:'entry',cook:'entry',cleaning_assistant:'entry'};
 const entityMap={budget_line:'opsBudgetLines',payment:'opsPayments',cost_entry:'opsCostEntries',procurement_request:'opsProcurementRequests',stock_reconciliation:'opsStockReconciliations',cash_reconciliation:'opsCashReconciliations',financial_report:'opsFinancialReports',document_record:'opsDocuments',inventory_item:'opsInventory',field_requisition:'opsFieldRequisitions',postharvest_batch:'opsPostharvestBatches',transport_log:'opsTransportLogs',warehouse_ledger_entry:'opsWarehouseLedger',borehole_reading:'opsBoreholeReadings',waste_log:'opsWasteLogs',harvest_task:'opsHarvestTasks',meal_log:'opsMealLogs',kitchen_stock:'opsKitchenStock',wellbeing_note:'opsWellbeingNotes',hygiene_checklist:'opsHygieneChecklists',first_aid_log:'opsFirstAidLogs',maintenance_ticket:'opsMaintenanceTickets'};
 const entities=Object.keys(entityMap);
-global.ADMIN_OPS_ENTITY_REGISTRY=Object.fromEntries(entities.map((name,i)=>[name,{unit:i<8?'finance':i<16?'operations':'hr_services',sensitive:name==='wellbeing_note',reviewable:['procurement_request','field_requisition'].includes(name)}]));
+global.ADMIN_OPS_ENTITY_REGISTRY=Object.fromEntries(entities.map((name,i)=>[name,{unit:i<8?'finance':i<16?'operations':'hr_services',sensitive:name==='wellbeing_note',reviewable:['procurement_request','field_requisition','warehouse_ledger_entry'].includes(name)}]));
 global.ADMIN_OPS_ENTRY_ROLE_UNIT={driver:'operations',warehouse_assistant:'operations',cook:'hr_services',cleaning_assistant:'hr_services'};
 global.ADMIN_OPS_UNIT_LEAD_ROLE={finance:'finance_compliance_lead',operations:'operations_support_lead',hr_services:'hr_facility_lead'};
 global.ROLE_TO_ROUTE=ROUTES;
@@ -15,7 +15,7 @@ const opener=global.opener;let current=null,pending=null,closed=false,epoch=0;
 const safeId=/^[A-Za-z0-9_-]{1,128}$/;
 const escapeHtml=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function clean(v,key='',depth=0){if(depth>8)return null;if(v===null||typeof v==='boolean')return v;if(typeof v==='number')return Number.isFinite(v)?v:null;if(typeof v==='string'){
- if(['id','employeeNumber','fieldId','technicianId','assignedTechId','submittedBy','productionPointId','relatedHotspotId'].includes(key))return safeId.test(v)?v:'';
+ if(['id','employeeNumber','fieldId','technicianId','assignedTechId','submittedBy','productionPointId','inventoryId','relatedHotspotId'].includes(key))return safeId.test(v)?v:'';
  if(/url|href|src/i.test(key))return ''; // attachments and external URLs are not part of this read migration
  if(key==='progressPercent')return Math.max(0,Math.min(100,Number(v)||0));
  return escapeHtml(v.slice(0,4000));
@@ -50,7 +50,14 @@ async function write(operation,payload){
   if(!isUnit&&!['pending_review','approved','flagged'].includes(r.reviewStatus))return failure();
   if(operation==='dashboard.record.review'&&(r.version!==payload.expectedVersion+1||(isUnit?r.status:r.reviewStatus)!==payload.decision))return failure();
   if(operation==='dashboard.record.submit'&&(isUnit?r.createdBy!==session.sub:payload.collection==='fieldReports'?r.technicianId!==session.sub||r.fieldId!==payload.fieldId:r.submittedBy!==session.sub||r.formId!==payload.formId))return failure();
+  let updatedStock=null;
+  if(operation==='dashboard.record.review'&&payload.collection==='opsWarehouseLedger'&&payload.decision==='v.aprovado'){
+   const stock=result.inventoryRecord;
+   if(!session.collections.includes('opsInventory')||!stock||!safeId.test(stock.id)||stock.id!==r.inventoryId||!Number.isSafeInteger(stock.version)||stock.version<2||!Number.isFinite(stock.quantity)||stock.quantity<0||stock.quantity!==r.balance||!['v.stock_baixo','v.ok'].includes(stock.status))return failure();
+   updatedStock=clean(stock);
+  }
   const row=clean(r),rows=store[payload.collection],index=rows.findIndex(x=>x.id===row.id);
+  if(updatedStock){const i=store.opsInventory.findIndex(x=>x.id===updatedStock.id);if(i>=0)store.opsInventory[i]=updatedStock;else if(store.opsInventory.length<250)store.opsInventory.unshift(updatedStock);}
   if(index<0)rows.unshift(row);else rows[index]=row;
   return {ok:true,status:200,data:row};
  }catch{return failure()}

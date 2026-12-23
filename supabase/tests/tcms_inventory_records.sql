@@ -1,0 +1,57 @@
+do $test$
+declare
+ i text:='urn:tcms3:inventory-test:'||gen_random_uuid();
+ ops uuid:=gen_random_uuid(); admin uuid:=gen_random_uuid(); fin uuid:=gen_random_uuid(); hr uuid:=gen_random_uuid();
+ stockid text:=gen_random_uuid()::text; movementid text:=gen_random_uuid()::text; outgoingid text:=gen_random_uuid()::text;
+ rejectedid text:=gen_random_uuid()::text; recid text:=gen_random_uuid()::text;
+ r jsonb; p jsonb; original jsonb; reconciled jsonb;
+begin
+ begin
+  insert into farm_private.memberships(identity_issuer,portal_user_id,state) select i,u,'approved' from unnest(array[ops,admin,fin,hr]) u;
+  insert into farm_private.dashboard_role_assignments(identity_issuer,portal_user_id,role_name) values (i,ops,'operations_support_lead'),(i,admin,'admin_manager'),(i,fin,'finance_compliance_lead'),(i,hr,'hr_facility_lead');
+  r:=public.tcms3_dispatch(i,ops,false,'dashboard.record.submit',jsonb_build_object('collection','opsInventory','id',stockid,'data','{"item":"ROLLBACK TEST","category":"ROLLBACK TEST","quantity":10,"unit":"kg","threshold":3}'::jsonb),gen_random_uuid());
+  if r->'record'->>'openingQuantity' is distinct from '10' then raise exception 'opening stock not preserved';end if;
+  original:=jsonb_build_object('collection','opsWarehouseLedger','id',movementid,'data',jsonb_build_object('date','2026-12-23','inventoryId',stockid,'type','v.entrada','quantity',5));
+  r:=public.tcms3_dispatch(i,fin,false,'dashboard.record.submit',original,gen_random_uuid());
+  if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'finance cannot post stock';end if;
+  r:=public.tcms3_dispatch(i,ops,false,'dashboard.record.submit',jsonb_set(original,'{data,balance}','999'),gen_random_uuid());
+  if r->>'error' is distinct from 'VALIDATION_ERROR' then raise exception 'client cannot set balance';end if;
+  r:=public.tcms3_dispatch(i,ops,false,'dashboard.record.submit',original,gen_random_uuid());
+  if r->'record'->>'status' is distinct from 'v.pendente' or r->'record'->>'balance' is not null then raise exception 'pending request %',r->>'error';end if;
+  if (select data->>'quantity' from farm_private.dashboard_records where collection='opsInventory' and record_id=stockid) is distinct from '10' then raise exception 'pending movement changed stock';end if;
+  p:=jsonb_build_object('collection','opsWarehouseLedger','id',movementid,'decision','v.aprovado','expectedVersion',1);
+  r:=public.tcms3_dispatch(i,ops,false,'dashboard.record.review',p,gen_random_uuid());
+  if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'self approval allowed';end if;
+  r:=public.tcms3_dispatch(i,hr,false,'dashboard.record.review',p,gen_random_uuid());
+  if r->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'cross unit review allowed';end if;
+  r:=public.tcms3_dispatch(i,admin,false,'dashboard.record.review',p,gen_random_uuid());
+  if r->'record'->>'balance' is distinct from '15' or r->'inventoryRecord'->>'quantity' is distinct from '15' or r->'inventoryRecord'->>'version' is distinct from '2' then raise exception 'posting failed %',r->>'error';end if;
+  r:=public.tcms3_dispatch(i,admin,false,'dashboard.record.review',p,gen_random_uuid());
+  if r->>'error' is distinct from 'CONFLICT' then raise exception 'double posting';end if;
+  r:=public.tcms3_dispatch(i,ops,false,'dashboard.record.submit',original,gen_random_uuid());
+  if r->>'deduplicated' is distinct from 'true' or r->'record'->>'balance' is distinct from '15' then raise exception 'request retry failed';end if;
+  p:=jsonb_build_object('collection','opsWarehouseLedger','id',outgoingid,'data',jsonb_build_object('date','2026-12-23','inventoryId',stockid,'type','v.saida','quantity',16));
+  r:=public.tcms3_dispatch(i,ops,false,'dashboard.record.submit',p,gen_random_uuid());
+  if r->'record'->>'status' is distinct from 'v.pendente' then raise exception 'outgoing request failed';end if;
+  r:=public.tcms3_dispatch(i,admin,false,'dashboard.record.review',jsonb_build_object('collection','opsWarehouseLedger','id',outgoingid,'decision','v.aprovado','expectedVersion',1),gen_random_uuid());
+  if r->>'error' is distinct from 'CONFLICT' then raise exception 'negative stock allowed';end if;
+  r:=public.tcms3_dispatch(i,admin,false,'dashboard.record.review',jsonb_build_object('collection','opsWarehouseLedger','id',outgoingid,'decision','v.rejeitado','expectedVersion',1),gen_random_uuid());
+  if r->'record'->>'status' is distinct from 'v.rejeitado' then raise exception 'rejection failed';end if;
+  if (select data->>'quantity' from farm_private.dashboard_records where collection='opsInventory' and record_id=stockid) is distinct from '15' then raise exception 'reject changed stock';end if;
+  p:=jsonb_build_object('collection','opsWarehouseLedger','id',rejectedid,'data',jsonb_build_object('date','2026-12-23','inventoryId',stockid,'type','v.saida','quantity',13));
+  r:=public.tcms3_dispatch(i,ops,false,'dashboard.record.submit',p,gen_random_uuid());
+  r:=public.tcms3_dispatch(i,admin,false,'dashboard.record.review',jsonb_build_object('collection','opsWarehouseLedger','id',rejectedid,'decision','v.aprovado','expectedVersion',1),gen_random_uuid());
+  if r->'record'->>'balance' is distinct from '2' or r->'inventoryRecord'->>'status' is distinct from 'v.stock_baixo' or r->'inventoryRecord'->>'openingQuantity' is distinct from '10' then raise exception 'outgoing failed';end if;
+  r:=public.tcms3_dispatch(i,fin,false,'dashboard.snapshot','{}',gen_random_uuid());
+  if r->'records' ? 'opsInventory' or not exists(select 1 from jsonb_array_elements(r->'records'->'inventoryStockOptions') x where x->>'id'=stockid and not(x?'quantity') and x->>'unit'='kg') then raise exception 'finance catalog scope failed';end if;
+  p:=jsonb_build_object('collection','opsStockReconciliations','id',recid,'data',jsonb_build_object('date','2026-12-23','inventoryId',stockid,'physicalQty',1,'valueMzn',25.50));
+  r:=public.tcms3_dispatch(i,fin,false,'dashboard.record.submit',p,gen_random_uuid());reconciled:=r->'record';
+  if reconciled->>'systemQty' is distinct from '2' or reconciled->>'variance' is distinct from '-1' or reconciled->>'status' is distinct from 'v.divergencia' then raise exception 'reconciliation failed %',r->>'error';end if;
+  r:=public.tcms3_dispatch(i,fin,false,'dashboard.record.submit',p,gen_random_uuid());
+  if r->>'deduplicated' is distinct from 'true' or r->'record' is distinct from reconciled then raise exception 'count retry failed';end if;
+  if (select data->>'quantity' from farm_private.dashboard_records where collection='opsInventory' and record_id=stockid) is distinct from '2' then raise exception 'reconciliation changed stock';end if;
+  raise sqlstate 'P0099' using message='rollback all synthetic test changes';
+ exception when sqlstate 'P0099' then null;
+ end;
+ if exists(select 1 from farm_private.memberships where identity_issuer=i) or exists(select 1 from farm_private.dashboard_records where record_id in (stockid,movementid,outgoingid,rejectedid,recid)) then raise exception 'test rollback failed';end if;
+end $test$;
