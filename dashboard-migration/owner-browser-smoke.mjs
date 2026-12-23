@@ -49,7 +49,7 @@ try{
   return r.fulfill({contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':'text/html',body:fs.readFileSync(p)});
  });
  const locked=await ctx.newPage();await locked.goto(dash);await locked.locator('#authModalBackdrop').waitFor({state:'visible'});assert.equal(await locked.locator('body.authenticated').count(),0);assert.equal(calls.length,0);await locked.close();
- const page=await ctx.newPage();await page.goto(owner);assert.equal(await page.locator('#dashboardLaunch').isVisible(),false);
+ const page=await ctx.newPage();await page.goto(owner);assert.equal(await page.locator('#dashboardLaunch').isVisible(),false);assert.equal(await page.locator('.brand strong').textContent(),'TCMS3 — Farm Management');assert.match(await page.locator('.welcome').evaluate(e=>getComputedStyle(e).backgroundImage),/farm-aerial\.jpg/);assert.equal(await page.locator('.brand-logo').evaluate(e=>e.complete&&e.naturalWidth>0),true);
  await page.locator('#ownerEmail').fill('synthetic@example.test');await page.locator('#ownerPassword').fill('synthetic-test-only-password');await page.locator('#passwordLogin').click();
  await page.locator('#dashboardLaunch').waitFor({state:'visible'});const popupPromise=page.waitForEvent('popup');await page.locator('#dashboardLaunch').click();const popup=await popupPromise;
  const errors=[];popup.on('pageerror',e=>errors.push(e.message));await popup.waitForSelector('body.authenticated',{timeout:15000});
@@ -57,7 +57,7 @@ try{
  assert(await popup.locator('#roleHeroBanner #ownerRoleSelect').isVisible());
  assert(!await popup.locator('#roleLabelPill').isVisible(),'owner role is presented once');
  assert.equal(await popup.locator('.brand-app-name').innerText(),'TCMS3 — Farm Management');
- assert(await popup.locator('#openCopilotBtn').isDisabled());
+ assert(await popup.locator('#openCopilotBtn').isDisabled());assert(!await popup.locator('#copilotDrawer').isVisible());
  const design=await popup.evaluate(()=>({primary:getComputedStyle(document.documentElement).getPropertyValue('--color-primary-dark').trim(),font:getComputedStyle(document.body).fontFamily,sidebar:getComputedStyle(document.documentElement).getPropertyValue('--sidebar-width').trim()}));
  assert.equal(design.primary.toUpperCase(),'#0D3600','brand palette must survive the build');assert.match(design.font,/Poppins/,'body must use the farm design system');assert.equal(design.sidebar,'250px','desktop sidebar design token must survive the build');
  for(const role of roles){await popup.locator('#ownerRoleSelect').selectOption(role);await popup.waitForFunction(r=>TCMSDashboard.session?.role===r&&document.body.classList.contains('authenticated'),role,{timeout:15000});assert(await popup.locator('#interface_'+map[role]).isVisible(),role);console.log('PASS independent owner role',role)}

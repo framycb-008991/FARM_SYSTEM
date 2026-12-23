@@ -34,6 +34,8 @@ export function refineShell(html) {
   replace('<div id="admClimateSummary"><!-- Aggregate climate risk summary --></div>','');
   replace('</tbody>\n              </table>\n            </div>\n          </div>\n        </div>\n\n        <!-- Tab 2: Roles & Fields Metadata -->','</tbody>\n              </table>\n            </div>\n          </div>\n          <section id="admClimateSummary" class="card climate-summary" hidden></section>\n        </div>\n\n        <!-- Tab 2: Roles & Fields Metadata -->');
   replace('class="btn btn-primary" id="securePortalLink"','class="btn btn-primary arrow-action" id="securePortalLink"');
+  replace('<div class="copilot-drawer" id="copilotDrawer">','<div class="copilot-drawer" id="copilotDrawer" hidden inert aria-hidden="true">');
+  replace('<div class="copilot-overlay" id="copilotOverlay"','<div class="copilot-overlay" id="copilotOverlay" hidden inert aria-hidden="true"');
   replace('<script src="js/dashboard-ui.js"></script>','<script src="js/dashboard-ui.js"></script><script src="js/design-ui.js"></script>');
   return html;
 }
