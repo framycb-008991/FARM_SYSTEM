@@ -6,7 +6,7 @@ begin
  select identity_issuer, portal_user_id into o from farm_private.protected_owner_bindings limit 1;
  if not found then raise exception 'No protected owner test binding'; end if;
  result:= public.tcms3_role_profiles(o.identity_issuer,o.portal_user_id,false,'role.profile.read','{}',gen_random_uuid());
- if jsonb_array_length(result->'editableRoles')<>17 then raise exception 'Owner catalogue not accessible'; end if;
+ if jsonb_array_length(result->'editableRoles')<>18 then raise exception 'Owner catalogue not accessible'; end if;
  result:=public.tcms3_role_profiles(o.identity_issuer,o.portal_user_id,false,'role.profile.save',jsonb_build_object('role','facilities_supervisor','expectedVersion',0,'indicators',item),gen_random_uuid());
  if result->>'version'<>'1' then raise exception 'Initial save failed: %', result; end if;
  result:=public.tcms3_role_profiles(o.identity_issuer,o.portal_user_id,false,'role.profile.save',jsonb_build_object('role','facilities_supervisor','expectedVersion',0,'indicators',item),gen_random_uuid());
