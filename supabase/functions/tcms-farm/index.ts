@@ -2,7 +2,7 @@
 // Central Portal tokens are never sent to the Farm browser or trusted from payloads.
 const allowedOperations = new Set([
  'access.status','access.request','access.review','access.decide','points.read',
- 'plots.read','plots.create','plots.update','dashboard.snapshot','dashboard.record.submit','dashboard.record.review',
+ 'plots.read','plots.create','plots.update','dashboard.snapshot','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save',
 ]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY=256*1024;
@@ -63,7 +63,7 @@ Deno.serve(async request=>{
   if(actor.passwordChangeRequired===true)return fail('PASSWORD_CHANGE_REQUIRED',403);
   if(actor.active!==true||actor.passwordChangeRequired!==false||typeof actor.globalLocked!=='boolean')return fail('SERVICE_UNAVAILABLE',503);
   // A narrowly allowlisted RPC is the only caller of private business functions.
-  const result=await fetch(farmUrl+'/rest/v1/rpc/tcms3_dispatch',{method:'POST',headers:{apikey:farmKey,authorization:'Bearer '+farmKey,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:actor.issuer,p_actor:actor.userId,p_global_locked:actor.globalLocked,p_operation:body.operation,p_payload:payload,p_correlation:correlationId}),signal:AbortSignal.timeout(7000),redirect:'error'});
+  const result=await fetch(farmUrl+'/rest/v1/rpc/'+(body.operation.startsWith('role.profile.')?'tcms3_role_profiles':'tcms3_dispatch'),{method:'POST',headers:{apikey:farmKey,authorization:'Bearer '+farmKey,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:actor.issuer,p_actor:actor.userId,p_global_locked:actor.globalLocked,p_operation:body.operation,p_payload:payload,p_correlation:correlationId}),signal:AbortSignal.timeout(7000),redirect:'error'});
   if(!result.ok)return fail('SERVICE_UNAVAILABLE',503);
   const data=await result.json();
   if(data&&typeof data==='object'&&!Array.isArray(data)&&data.error)return fail(Object.hasOwn(localStatuses,data.error)?data.error:'SERVICE_UNAVAILABLE',localStatuses[data.error]??503);
