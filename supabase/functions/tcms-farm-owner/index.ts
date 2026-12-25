@@ -4,7 +4,7 @@
 const ORIGIN='https://framycb-008991.github.io';
 const BASE='https://vjzpljgenxmurntkymho.supabase.co';
 const ISSUER=BASE+'/auth/v1';
-const ROLES=['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant'];
+const ROLES=['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant','farm_coordinator','production_point_supervisor','facilities_supervisor','maintenance_technician','system_auditor'];
 // The existing owner hash is pinned; a server-only control closes independent access at cutover.
 const STANDALONE_OWNER_HASH='b2d5f07025453b30440305c4113d0fcaeeb42c60ce2b6e8a19565dac7516655e';
 const STANDALONE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save']);
@@ -65,8 +65,8 @@ Deno.serve(async req=>{
    if(!probe.ok)return respond({error:'SERVICE_UNAVAILABLE'},503);
    const data=await probe.json();
    const roles=data?.roles;
-   if(data?.module!=='TCMS3'||data.ownerKind!=='module_owner'||data.userId!==u.id||data.role!=='administrator'||!Array.isArray(roles)||roles.length!==ROLES.length||!ROLES.every(x=>roles.includes(x)))return respond({error:'ACCESS_DENIED'},403);
-   return respond({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:ROLES.length,...status},200);
+   if(data?.module!=='TCMS3'||data.ownerKind!=='module_owner'||data.userId!==u.id||data.role!=='administrator'||!Array.isArray(roles)||![12,ROLES.length].includes(roles.length)||new Set(roles).size!==roles.length||!ROLES.slice(0,roles.length).every(x=>roles.includes(x)))return respond({error:'ACCESS_DENIED'},403);
+   return respond({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:roles.length,...status},200);
   }
   if(STANDALONE_OPS.has(body.operation)){
    // The only exception to the unavailable central lock is this specifically approved owner

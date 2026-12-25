@@ -22,7 +22,7 @@ farm_coordinator:profile('Farm Coordinator|Coordenador da Machamba|農場協調�
  'Consolidate verified progress and present recommendations to Top Management; respect approval limits.|Consolidar progresso verificado e apresentar recomendações à Direcção; respeitar limites de aprovação.|彙整已核實進度並向高階管理提出建議；遵守核准權限。'],[
  ['Work plan delivery|Execução do plano de trabalho|工作計畫達成率','Completed actions ÷ actions due × 100|Acções concluídas ÷ previstas × 100|已完成事項 ÷ 到期事項 × 100','monthly'],
  ['Cross-department follow-up|Seguimento interdepartamental|跨部門追蹤','Actions closed on time ÷ actions due × 100|Acções encerradas no prazo ÷ previstas × 100|準時結案 ÷ 到期事項 × 100','monthly'],
- ['Reporting timeliness|Pontualidade dos relatórios|報告準時率','Reports delivered on time ÷ reports due × 100|Relatórios pontuais ÷ previstos × 100|準時提交報告 ÷ 到期報告 × 100','monthly']],true),
+ ['Reporting timeliness|Pontualidade dos relatórios|報告準時率','Reports delivered on time ÷ reports due × 100|Relatórios pontuais ÷ previstos × 100|準時提交報告 ÷ 到期報告 × 100','monthly']]),
 production_manager:profile('Production Manager|Gestor de Produção|生產經理',production,'farm_coordinator',[
  'Plan annual and seasonal crop cycles, assign production areas and coordinate labour, inputs and harvests.|Planear ciclos anuais e sazonais, atribuir áreas e coordenar mão-de-obra, insumos e colheitas.|規劃年度及季節作物週期，分配生產區並協調人力、資材與採收。',
  'Review agronomic, harvest and weather submissions; approve only other authorised authors’ records.|Rever registos agronómicos, colheitas e clima; aprovar apenas registos de outros autores autorizados.|審查農務、採收與氣象紀錄；只核准其他授權人員的紀錄。',
@@ -35,7 +35,7 @@ production_point_supervisor:profile('Production Point Supervisor|Supervisor do P
  'Verify completeness of field observations, escalate anomalies and communicate with the Production Manager; do not self-approve.|Verificar completude das observações, encaminhar anomalias e comunicar ao Gestor de Produção; não auto-aprovar.|確認田間觀察完整、提報異常並與生產經理溝通；不可自行核准。'],[
  ['Daily task completion|Conclusão de tarefas diárias|每日任務完成率','Completed planned tasks ÷ tasks due × 100|Tarefas concluídas ÷ previstas × 100|已完成任務 ÷ 到期任務 × 100','weekly'],
  ['Observation completeness|Completude das observações|觀察紀錄完整率','Complete required observations ÷ observations due × 100|Observações completas ÷ previstas × 100|完整必要觀察 ÷ 到期觀察 × 100','weekly'],
- ['Issue escalation|Comunicação de ocorrências|異常提報時效','Issues escalated within agreed response time ÷ issues requiring escalation × 100|Ocorrências comunicadas no prazo ÷ ocorrências a comunicar × 100|於約定時限提報異常 ÷ 應提報異常 × 100','monthly']],true),
+ ['Issue escalation|Comunicação de ocorrências|異常提報時效','Issues escalated within agreed response time ÷ issues requiring escalation × 100|Ocorrências comunicadas no prazo ÷ ocorrências a comunicar × 100|於約定時限提報異常 ÷ 應提報異常 × 100','monthly']]),
 farm_technician:profile('Agricultural Technician|Técnico Agrícola|農業技術員',production,'production_point_supervisor',[
  'Monitor assigned fields and crops; record planting, crop condition, pest observations, weather and harvest quantities accurately.|Monitorar talhões e culturas atribuídos; registar plantio, estado, pragas, clima e quantidades de colheita.|監測所屬地塊與作物，準確記錄種植、作物狀況、病蟲害、氣象與採收量。',
  'Submit timely field reports with supporting evidence; correct flagged records and escalate agronomic risks.|Submeter relatórios pontuais com evidências; corrigir registos sinalizados e encaminhar riscos agronómicos.|準時提交有佐證的田間報告；更正退回紀錄並提報農務風險。'],[
@@ -77,7 +77,7 @@ facilities_supervisor:profile('Facilities Supervisor|Supervisor de Instalações
  ['Response time|Tempo de resposta|回應時間','Median time from maintenance ticket to initial response|Tempo mediano do pedido à resposta inicial|維修通報至初次回應時間中位數','weekly'],
  ['Outstanding maintenance|Manutenção pendente|未完成維修','Number of open work orders past agreed due date|Número de ordens abertas além do prazo|超過約定期限未結案工單件數','weekly'],
  ['Hygiene compliance|Conformidade de higiene|衛生符合率','Passed hygiene checks ÷ completed checks × 100|Verificações conformes ÷ realizadas × 100|通過衛生檢查 ÷ 完成檢查 × 100','weekly'],
- ['Maintenance expenditure|Despesa de manutenção|維修支出','Approved maintenance expenditure compared with approved budget|Comparar despesa de manutenção aprovada com orçamento|比較已核准維修支出與核准預算','monthly']],true),
+ ['Maintenance expenditure|Despesa de manutenção|維修支出','Approved maintenance expenditure compared with approved budget|Comparar despesa de manutenção aprovada com orçamento|比較已核准維修支出與核准預算','monthly']]),
 driver:profile('Driver|Motorista|司機',administration,'operations_support_lead',[
  'Complete assigned transport, record trips, mileage, fuel and vehicle checks; report breakdowns promptly.|Executar transporte atribuído, registar viagens, quilometragem, combustível e verificações; comunicar avarias.|執行指派運輸，記錄行程、里程、燃料與車輛檢查；及時提報故障。',
  'Follow approved schedules and safe operating procedures. Submit records for supervisor review.|Cumprir horários e procedimentos seguros; submeter registos à revisão do supervisor.|遵循核准行程與安全作業程序，提交紀錄供主管審查。'],[
@@ -110,7 +110,7 @@ maintenance_technician:profile('Maintenance Technician|Técnico de Manutenção|
  ['Work order completion|Conclusão de ordens de trabalho|工單完成率','Work orders completed on time ÷ work orders due × 100|Ordens concluídas no prazo ÷ ordens previstas × 100|準時完成工單 ÷ 到期工單 × 100','weekly'],
  ['Repair response time|Tempo de resposta a avarias|維修回應時間','Median time from assigned service request to documented initial response|Tempo mediano desde a atribuição do pedido até à resposta inicial registada|指派維修請求至有紀錄初次回應時間中位數','weekly'],
  ['Maintenance record completeness|Completude dos registos de manutenção|維修紀錄完整率','Complete maintenance records ÷ completed work orders × 100|Registos de manutenção completos ÷ ordens concluídas × 100|完整維修紀錄 ÷ 已完成工單 × 100','monthly'],
- ['Repeat repair rate|Taxa de reparações repetidas|重複維修率','Repeat repairs for the same fault within an agreed period ÷ completed repairs × 100|Reparações repetidas da mesma avaria no período acordado ÷ reparações concluídas × 100|約定期間內同一故障重複維修 ÷ 已完成維修 × 100','monthly']],true),
+ ['Repeat repair rate|Taxa de reparações repetidas|重複維修率','Repeat repairs for the same fault within an agreed period ÷ completed repairs × 100|Reparações repetidas da mesma avaria no período acordado ÷ reparações concluídas × 100|約定期間內同一故障重複維修 ÷ 已完成維修 × 100','monthly']]),
 module_owner:profile('Farm Module Owner|Responsável do Módulo Agrícola|農場模組擁有者',systems,null,[
  'Govern TCMS3 configuration, integration, access policy and continuity through a verified protected identity.|Governar configuração, integração, acessos e continuidade do TCMS3 através de identidade protegida verificada.|透過已驗證的受保護身分管理 TCMS3 設定、整合、存取政策及持續運作。',
  'Maintain separation of duties, authorise role definitions and oversee remediation; no self-approval of operational transactions.|Manter segregação de funções, autorizar definições de funções e acompanhar correcções; sem auto-aprovação de operações.|維持職責分離、授權角色定義及監督改善；不得自行核准營運交易。'],[
@@ -128,7 +128,7 @@ system_auditor:profile('System Auditor|Auditor do Sistema|系統稽核員',syste
  'Escalate findings and track corrective actions. Do not administer accounts, grant access or approve transactions under audit.|Encaminhar constatações e acompanhar correcções; não administrar contas, atribuir acessos ou aprovar operações auditadas.|提報發現並追蹤改善；不得管理帳戶、授權或核准受稽核交易。'],[
  ['Audit plan completion|Cumprimento do plano de auditoria|稽核計畫完成率','Audit checks completed ÷ checks scheduled × 100|Verificações de auditoria concluídas ÷ previstas × 100|已完成稽核檢查 ÷ 排定檢查 × 100','quarterly'],
  ['Finding follow-up|Seguimento das constatações|稽核發現追蹤率','Findings followed up by deadline ÷ findings due × 100|Constatações acompanhadas no prazo ÷ previstas × 100|期限內追蹤發現 ÷ 到期發現 × 100','monthly'],
- ['Evidence completeness|Completude das evidências|稽核佐證完整率','Audited cases with complete evidence ÷ cases reviewed × 100|Casos auditados com evidência completa ÷ revistos × 100|具完整佐證稽核案件 ÷ 審查案件 × 100','monthly']],true)
+ ['Evidence completeness|Completude das evidências|稽核佐證完整率','Audited cases with complete evidence ÷ cases reviewed × 100|Casos auditados com evidência completa ÷ revistos × 100|具完整佐證稽核案件 ÷ 審查案件 × 100','monthly']])
 };
 global.TCMSRoleCatalog=Object.freeze(data);
 })(window);

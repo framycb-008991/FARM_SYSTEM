@@ -19,6 +19,6 @@ test('18 multilingual role profiles and reporting lines',()=>{
  assert.equal(roles.facilities_supervisor.indicators.length,6);
  assert.equal(roles.maintenance_technician.reportsTo,'facilities_supervisor');
  assert.equal(roles.maintenance_technician.name[0],'Maintenance Technician');
- assert.equal(roles.maintenance_technician.planned,true);
+ assert.equal(roles.maintenance_technician.planned,false);
  assert.equal(roles.maintenance_technician.indicators.length,5);
 });

@@ -226,3 +226,17 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible { 
 .role-notice,.role-status:not(:empty){padding:8px 12px;border-radius:8px;background:#fff3e5;color:#6a421a;font-size:.9rem;margin:8px 0}
 .role-status:empty{display:none}
 @media(max-width:600px){.role-dialog-content{padding:14px}.role-profile-dialog{max-height:90vh}.role-dialog-header{padding:12px 14px}}
+
+/* New role-specific workspaces reuse the shared dashboard system. */
+.ws-card{margin-bottom:12px;min-width:0}
+.ws-card .card-title{font-size:1.1rem;margin:0 0 .8rem;color:#17450f}
+.ws-table-wrap{max-width:100%;overflow-x:auto}
+.ws-table-wrap table{min-width:520px;width:100%;border-collapse:collapse}
+.ws-table-wrap th,.ws-table-wrap td{padding:9px 12px;text-align:left;vertical-align:top;font-size:.88rem;overflow-wrap:anywhere}
+.ws-table-wrap td button{margin:2px}
+.ws-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.ws-metric{display:flex;flex-direction:column;gap:8px;padding:16px}
+.ws-metric strong{font-size:1.8rem;color:#17450f}
+.ws-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end}
+.ws-form button[type=submit]{justify-self:center;grid-column:1/-1}
+@media(max-width:600px){.ws-form{grid-template-columns:1fr}.ws-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-table-wrap table{min-width:480px}}
