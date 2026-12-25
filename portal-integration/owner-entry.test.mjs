@@ -27,7 +27,7 @@ test('verified email owner may set a password only after fresh authorization che
 test('email rejection or rate limit is not presented as delivery',async()=>{const f=fixture({otpStatus:429});f.el('ownerEmail').value='test@example.test';await f.submit('ownerForm',f.el('send'));assert.match(f.el('ownerStatus').textContent,/temporarily limited/);assert.equal(JSON.parse(f.calls[0].body).create_user,false)});
 
 
-test('dashboard check remains hidden until owner verified and displays only readiness',async()=>{const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink'});await tick();assert.equal(f.el('dashboardCheck').hidden,false);await f.el('dashboardCheck').handlers.click();assert.equal(JSON.parse(f.calls[1].body).operation,'dashboard.check');assert.match(f.el('ownerStatus').textContent,/12 original role views authorized/);await f.el('signOut').handlers.click();assert.equal(f.el('dashboardCheck').hidden,true);});
+test('dashboard check remains hidden until owner verified and displays only readiness',async()=>{const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink'});await tick();assert.equal(f.el('dashboardCheck').hidden,false);await f.el('dashboardCheck').handlers.click();assert.equal(JSON.parse(f.calls[1].body).operation,'dashboard.check');assert.match(f.el('ownerStatus').textContent,/operational role views authorized/);await f.el('signOut').handlers.click();assert.equal(f.el('dashboardCheck').hidden,true);});
 
 
 test('owner-only broker validates exact child, origin, route and operation; forwards no token to child',async()=>{
