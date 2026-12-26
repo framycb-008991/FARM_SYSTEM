@@ -10,7 +10,7 @@ begin
  select b.binding_kind into owner_kind from farm_private.protected_owner_bindings b where b.identity_issuer=p_issuer and b.portal_user_id=p_actor;
  if owner_kind is null and role_name is distinct from 'facilities_supervisor' then return jsonb_build_object('error','ACCESS_DENIED'); end if;
  if rid is null or rid !~ '^[A-Za-z0-9_-]{1,128}$' or decision is null or decision not in ('assign','close') or jsonb_typeof(p_payload->'expectedVersion') is distinct from 'number' then return jsonb_build_object('error','VALIDATION_ERROR'); end if;
- if (select count(*) from jsonb_object_keys(p_payload))<>case when decision='assign' then 5 else 4 end or (decision='assign' and (key is null or key !~ '^MT-[0-9a-f]{32}$')) or (decision='close' and p_payload ? 'assigneeKey') then return jsonb_build_object('error','VALIDATION_ERROR'); end if;
+ if (decision='assign' and ((select count(*) from jsonb_object_keys(p_payload))<>5 or key is null or key !~ '^MT-[0-9a-f]{32}$')) or (decision='close' and ((select count(*) from jsonb_object_keys(p_payload))<>4 or p_payload ? 'assigneeKey')) then return jsonb_build_object('error','VALIDATION_ERROR'); end if;
  expected:=(p_payload->>'expectedVersion')::bigint;
  select * into ticket from farm_private.dashboard_records r where r.collection='opsMaintenanceTickets' and r.record_id=rid and r.unit_code='hr_services' and r.import_state='verified' for update;
  if ticket.record_id is null then return jsonb_build_object('error','NOT_FOUND'); end if;
