@@ -163,7 +163,12 @@ async function staffRequest(operation,payload={}){
  if(current!==session||generation!==epoch||closed||!result||result.error)throw Error('request not confirmed');
  return result;
 }
-global.TCMSDashboard=Object.freeze({staffRequest,profileRequest,snapshot,clear,lock,exit,gis,attachmentRequest,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
+async function workspaceRequest(operation,payload={}){
+ const session=current,generation=epoch,reads=['tasks.read','executive.summary'],env=['environment.forecast','environment.imagery'],writes=['tasks.create','tasks.transition'];
+ if(!session||session.previewOnly||!reads.concat(env,writes).includes(operation)||session.training&&!reads.includes(operation)||session.ownerKind&&!session.ownerOperationalWrites&&writes.includes(operation))throw Error('access denied');
+ const result=await call(operation,{...payload,role:session.role});if(current!==session||generation!==epoch||closed||!result||result.error)throw Error('request not confirmed');return result
+}
+global.TCMSDashboard=Object.freeze({workspaceRequest,staffRequest,profileRequest,snapshot,clear,lock,exit,gis,attachmentRequest,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
 })(window);
 
 

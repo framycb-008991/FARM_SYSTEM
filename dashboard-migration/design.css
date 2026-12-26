@@ -336,3 +336,40 @@ button.v2-metric:hover{background:#f6faf3;border-color:#9fba94}
 .v2-line-segment{position:absolute;height:2px;background:#e39829;transform-origin:0 50%;pointer-events:none}
 .v2-line-point{position:absolute;width:8px;height:8px;border-radius:50%;background:#e39829;border:1px solid #fff;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #e39829}
 .v2-line-values{display:flex;gap:3px;justify-content:space-between}.v2-line-values>div{display:flex;flex-direction:column;text-align:center;min-width:0;flex:1}.v2-line-values strong{font-size:10px}.v2-line-values small{font-size:9px;color:#687763}
+
+/* Task scheduling, executive reports and authorized region imagery. */
+.p3-pane [hidden]{display:none!important}
+.p3-message{margin:9px 0}
+.p3-card summary{font-size:13px;color:#204b17;font-weight:600;cursor:pointer;padding:8px 0}
+.p3-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px;align-items:start}
+.p3-form>label:nth-child(2),.p3-form>p{grid-column:1/-1}
+.p3-form>button{grid-column:1/-1;justify-self:center;min-width:150px}
+.p3-label{display:flex;flex-direction:column;gap:5px;min-width:0;color:#31522a;font-size:12px;font-weight:500}
+.p3-label .form-control,.p3-form textarea,.p3-controls textarea{min-width:0;width:100%;font-size:12px;border-radius:8px}
+.p3-filter{display:flex;align-items:end;justify-content:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}.p3-filter>input{width:min(300px,100%);min-width:120px}.p3-filter>select{width:auto;max-width:100%}
+.p3-form textarea,.p3-controls textarea{resize:vertical;min-height:46px}
+.p3-week-nav,.p3-controls{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.p3-week-nav strong{font-size:12px;white-space:nowrap}
+.p3-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
+.p3-day{min-height:105px;background:#f2f6ef;border:1px solid #e0e7dc;padding:9px 7px;border-radius:9px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.p3-day>strong{font-size:11px;white-space:nowrap}.p3-today{border-color:#e8a066;background:#fff4e7}
+.p3-calendar-task{color:#24541a;border:1px solid #d6e2cf;background:#e7f1e1;padding:5px 6px;border-radius:5px;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;cursor:pointer}
+.p3-calendar-task[data-state=submitted]{background:#ffebc8;color:#784b06}.p3-calendar-task[data-state=in_progress]{background:#e3eef8;color:#244e7e}.p3-calendar-task[data-state=completed]{background:#d7e9d2;color:#286322}.p3-calendar-task[data-state=cancelled]{background:#e7e8e5;color:#555}
+.p3-task-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.p3-task{border:1px solid #dce5d8;background:#fff;border-radius:12px;padding:12px;min-width:0;display:flex;flex-direction:column;gap:7px}
+.p3-task-top{display:flex;align-items:start;justify-content:space-between;gap:8px}
+.p3-task-copy{display:flex;flex-direction:column;min-width:0;gap:4px}.p3-task-copy strong{font-size:13px;color:#1c4513;overflow-wrap:anywhere}.p3-task-copy small,.p3-task-meta{font-size:11px;color:#61765b}
+.p3-task-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-variant-numeric:tabular-nums}
+.p3-status{font-size:10px;font-weight:600;background:#e9eee6;color:#3d5836;padding:5px 8px;border-radius:30px;white-space:nowrap;flex:none}
+.p3-status[data-state=in_progress]{background:#e2edf9;color:#255586}.p3-status[data-state=submitted]{background:#ffebc8;color:#7b5009}.p3-status[data-state=completed]{background:#dcefd6;color:#20551b}.p3-status[data-state=overdue]{background:#ffe2d7;color:#9e3a19}.p3-status[data-state=cancelled]{background:#e8e9e6;color:#666}
+.p3-detail,.p3-result{font-size:12px;line-height:1.4;overflow-wrap:anywhere;color:#475844;margin:0}.p3-result{border-left:2px solid #82ad69;padding:5px 9px;background:#f3f7f0}
+.p3-reschedule{width:100%;border-top:1px solid #e5ebe1;padding-top:6px}.p3-reschedule>label{display:inline-flex;width:47%;margin:3px 1%}
+.p3-exec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.p3-summary-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.p3-summary-kpi{padding:10px;background:#f1f6ee;border-radius:9px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.p3-summary-kpi small{font-size:11px;color:#64755c}.p3-summary-kpi strong{font-size:clamp(17px,1.8vw,24px);font-weight:700;overflow-wrap:anywhere;color:#235314}
+.p3-exec-results>.btn{display:block;margin:10px auto}.p3-exec-results .v2-chart-grid{margin-bottom:10px}
+.p3-environment-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start}.p3-map{height:clamp(270px,42vh,520px);margin-bottom:9px}.p3-map+.v2-muted{display:block}
+.p3-forecast{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.p3-weather-day{border:1px solid #e1e8dd;border-radius:10px;padding:9px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;background:#f5f8f2}.p3-weather-day small{font-size:11px;color:#576b4e}.p3-weather-day strong{color:#244e19;font-size:13px}.p3-weather-icon{font-size:24px}
+@media(max-width:1000px){.p3-week{grid-template-columns:repeat(4,minmax(0,1fr))}.p3-form{grid-template-columns:repeat(2,minmax(0,1fr))}.p3-environment-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:760px){.p3-form,.p3-task-list,.p3-exec-grid,.p3-environment-grid{grid-template-columns:minmax(0,1fr)}.p3-week{grid-template-columns:repeat(2,minmax(0,1fr))}.p3-filter .p3-label{width:45%}.p3-card{padding:12px}.p3-task-meta{font-size:10px}.p3-week-nav{gap:4px}.p3-week-nav strong{font-size:11px}.p3-summary-kpi strong{font-size:18px}}

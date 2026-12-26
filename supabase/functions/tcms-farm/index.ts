@@ -2,7 +2,7 @@
 // Central Portal tokens are never sent to the Farm browser or trusted from payloads.
 const allowedOperations = new Set([
  'access.status','access.request','access.review','access.decide','points.read',
- 'plots.read','plots.create','plots.update','dashboard.snapshot','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save','staff.directory.read','staff.directory.create',
+ 'plots.read','plots.create','plots.update','dashboard.snapshot','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save','staff.directory.read','staff.directory.create','tasks.read','tasks.create','tasks.transition','executive.summary','environment.forecast','environment.imagery',
 ]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY=256*1024;
@@ -22,6 +22,47 @@ async function limitedJson(request) {
  const reader=request.body.getReader();let size=0;const decoder=new TextDecoder();let raw='';
  try {while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BODY){await reader.cancel();return null;}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();return JSON.parse(raw);}catch{return null;}finally{reader.releaseLock();}
 }
+// Forecast and imagery use one fixed coarse region, never client-supplied coordinates.
+// Providers see no account identifier, private plot geometry, or authentication token.
+// Respect provider expiry; deduplicate requests within each Edge isolate.
+const region=Object.freeze({lat:-19.34,lon:34.06,bounds:[[-19.36,34.04],[-19.32,34.08]]});
+const providerCache=new Map(), providerPending=new Map();
+async function environmentData(operation){
+ const hit=providerCache.get(operation);if(hit&&hit.expires>Date.now())return hit.value;
+ if(providerPending.has(operation))return await providerPending.get(operation);
+ const work=(async()=>{
+  let value,expires;
+  if(operation==='environment.forecast'){
+   const upstream=await fetch('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-19.34&lon=34.06',{headers:{'User-Agent':'TCMS3-Farm/1.0 (+https://github.com/framycb-008991/FARM_SYSTEM)','Accept':'application/json'},redirect:'error',signal:AbortSignal.timeout(5000)});
+   if(!upstream.ok)throw Error('forecast unavailable');
+   const j=await upstream.json(),series=j?.properties?.timeseries;
+   if(!Array.isArray(series)||!series.length||series.length>300)throw Error('invalid forecast');
+   const days=new Map(),valid=(n,a,b)=>typeof n==='number'&&Number.isFinite(n)&&n>=a&&n<=b?n:null;
+   for(const row of series){
+    const d=row?.data,t=row?.time;if(typeof t!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(t))continue;
+    const day=t.slice(0,10),hour=Number(t.slice(11,13));if(!days.has(day))days.set(day,{temps:[],rain:new Map(),symbols:[],wind:[]});
+    const a=days.get(day),temp=valid(d?.instant?.details?.air_temperature,-80,70),wind=valid(d?.instant?.details?.wind_speed,0,150);
+    if(temp!==null)a.temps.push(temp);if(wind!==null)a.wind.push(wind);
+    if([0,6,12,18].includes(hour)){const rain=valid(d?.next_6_hours?.details?.precipitation_amount,0,1000);if(rain!==null)a.rain.set(hour,rain);const symbol=d?.next_6_hours?.summary?.symbol_code;if(typeof symbol==='string'&&/^[a-z_]{1,40}$/.test(symbol))a.symbols.push(symbol)}
+   }
+   const forecast=[...days.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(0,6).map(([date,x])=>({date,minC:x.temps.length?Math.min(...x.temps):null,maxC:x.temps.length?Math.max(...x.temps):null,rainMm:x.rain.size===4?[...x.rain.values()].reduce((a,b)=>a+b,0):null,maxWindMs:x.wind.length?Math.max(...x.wind):null,symbol:x.symbols[Math.floor(x.symbols.length/2)]||null}));
+   if(!forecast.length||!forecast.some(d=>d.maxC!==null))throw Error('empty forecast');
+   const p=Date.parse(upstream.headers.get('expires')||''),updated=j.properties?.meta?.updated_at;
+   expires=Math.max(Date.now()+15*60000,Number.isFinite(p)?p:Date.now()+30*60000);
+   value={source:'MET Norway',forecast,issuedAt:typeof updated==='string'&&Number.isFinite(Date.parse(updated))?updated:null,fetchedAt:new Date().toISOString(),timezone:'UTC',region:'Mecuzi vicinity (approximate)'};
+  } else if(operation==='environment.imagery'){
+   // Historical CC BY 4.0 2016 Sentinel-2 layer; fixed 4 km region. No field geometry in the URL.
+   const url='https://tiles.maps.eox.at/map?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=s2cloudless_3857&STYLES=&SRS=EPSG%3A3857&BBOX=3789315.466603,-2197366.275928,3793768.246235,-2192647.198548&WIDTH=1024&HEIGHT=1024&FORMAT=image%2Fjpeg';
+   const upstream=await fetch(url,{headers:{'Accept':'image/jpeg','User-Agent':'TCMS3-Farm/1.0 (+https://github.com/framycb-008991/FARM_SYSTEM)'},signal:AbortSignal.timeout(5000),redirect:'error'});
+   if(!upstream.ok||!upstream.headers.get('content-type')?.toLowerCase().startsWith('image/jpeg'))throw Error('imagery unavailable');
+   const bytes=new Uint8Array(await upstream.arrayBuffer());if(bytes.length<4||bytes.length>1000000||bytes[0]!==255||bytes[1]!==216||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217)throw Error('invalid imagery');
+   let raw='';for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+   value={source:'EOxCloudless',year:2016,bounds:region.bounds,jpeg:btoa(raw),fetchedAt:new Date().toISOString()};expires=Date.now()+24*3600000;
+  }else throw Error('unsupported environment operation');
+  providerCache.set(operation,{expires,value});return value
+ })();providerPending.set(operation,work);try{return await work}finally{providerPending.delete(operation)}
+}
+
 Deno.serve(async request=>{
  const correlationId=crypto.randomUUID();
  const portalOrigin=Deno.env.get('TCMS_PORTAL_ORIGIN')??centralDefaults.origin;
@@ -63,10 +104,11 @@ Deno.serve(async request=>{
   if(actor.passwordChangeRequired===true)return fail('PASSWORD_CHANGE_REQUIRED',403);
   if(actor.active!==true||actor.passwordChangeRequired!==false||typeof actor.globalLocked!=='boolean')return fail('SERVICE_UNAVAILABLE',503);
   // A narrowly allowlisted RPC is the only caller of private business functions.
-  const result=await fetch(farmUrl+'/rest/v1/rpc/'+(body.operation.startsWith('staff.directory.')?'tcms3_staff_registry':body.operation.startsWith('role.profile.')?'tcms3_role_profiles':'tcms3_dispatch'),{method:'POST',headers:{apikey:farmKey,authorization:'Bearer '+farmKey,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:actor.issuer,p_actor:actor.userId,p_global_locked:actor.globalLocked,p_operation:body.operation,p_payload:payload,p_correlation:correlationId}),signal:AbortSignal.timeout(7000),redirect:'error'});
+  const result=await fetch(farmUrl+'/rest/v1/rpc/'+((body.operation.startsWith('tasks.')||body.operation.startsWith('executive.')||body.operation.startsWith('environment.'))?'tcms3_workspaces':body.operation.startsWith('staff.directory.')?'tcms3_staff_registry':body.operation.startsWith('role.profile.')?'tcms3_role_profiles':'tcms3_dispatch'),{method:'POST',headers:{apikey:farmKey,authorization:'Bearer '+farmKey,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:actor.issuer,p_actor:actor.userId,p_global_locked:actor.globalLocked,p_operation:body.operation.startsWith('environment.')?'environment.authorize':body.operation,p_payload:payload,p_correlation:correlationId}),signal:AbortSignal.timeout(7000),redirect:'error'});
   if(!result.ok)return fail('SERVICE_UNAVAILABLE',503);
   const data=await result.json();
   if(data&&typeof data==='object'&&!Array.isArray(data)&&data.error)return fail(Object.hasOwn(localStatuses,data.error)?data.error:'SERVICE_UNAVAILABLE',localStatuses[data.error]??503);
+  if(body.operation.startsWith('environment.')){if(data?.allowed!==true)return fail('ACCESS_DENIED',403);return reply({result:await environmentData(body.operation)});}
   return reply({result:data});
  } catch {return fail('SERVICE_UNAVAILABLE',503);}
 });

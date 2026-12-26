@@ -90,3 +90,5 @@ test('facilities may assign only a verified technician; closure must return auth
  a=f.window.MockAPI.maintenanceAction(id,'close');f.reply({record:{id,status:'v.concluido',version:3,completionLogId:'log-1',syncStatus:'synced'}});assert.equal((await a).ok,true);
  assert.equal((await f.window.MockAPI.maintenanceAction(id,'assign',key)).ok,false);
 });
+
+test('workspace adapter pins role to current verified session and rejects unsupported operations',async()=>{const f=fixture();const p=f.window.TCMSDashboard.snapshot();f.reply(record);await p;const q=f.window.TCMSDashboard.workspaceRequest('tasks.read',{role:'administrator',offset:0});assert.equal(f.sent.at(-1).d.payload.role,'farm_technician');f.reply({tasks:[],targetRoles:[],points:[],assignees:[]});assert.equal((await q).tasks.length,0);await assert.rejects(f.window.TCMSDashboard.workspaceRequest('tasks.delete',{}))});
