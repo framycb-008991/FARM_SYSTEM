@@ -36,6 +36,6 @@ export function refineShell(html) {
   replace('class="btn btn-primary" id="securePortalLink"','class="btn btn-primary arrow-action" id="securePortalLink"');
   replace('<div class="copilot-drawer" id="copilotDrawer">','<div class="copilot-drawer" id="copilotDrawer" hidden inert aria-hidden="true">');
   replace('<div class="copilot-overlay" id="copilotOverlay"','<div class="copilot-overlay" id="copilotOverlay" hidden inert aria-hidden="true"');
-  replace('<script src="js/dashboard-ui.js"></script>','<script src="js/dashboard-ui.js"></script><script src="js/design-ui.js"></script><script src="js/role-catalog.js"></script><script src="js/role-profiles.js"></script><script src="js/role-workspaces.js"></script>');
+  replace('<script src="js/dashboard-ui.js"></script>','<script src="js/dashboard-ui.js"></script><script src="js/design-ui.js"></script><script src="js/role-catalog.js"></script><script src="js/role-profiles.js"></script><script src="js/role-workspaces.js"></script><script src="js/staff-directory.js"></script>');
   return html;
 }
