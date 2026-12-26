@@ -7,7 +7,7 @@ const ISSUER=BASE+'/auth/v1';
 const ROLES=['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant','farm_coordinator','production_point_supervisor','facilities_supervisor','maintenance_technician','system_auditor'];
 // The existing owner hash is pinned; a server-only control closes independent access at cutover.
 const STANDALONE_OWNER_HASH='b2d5f07025453b30440305c4113d0fcaeeb42c60ce2b6e8a19565dac7516655e';
-const STANDALONE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save']);
+const STANDALONE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save','staff.directory.read','staff.directory.create']);
 const ERROR_STATUS={ACCESS_DENIED:403,ACCESS_PENDING:403,GLOBAL_LOCKED:403,VALIDATION_ERROR:400,CONFLICT:409,NOT_FOUND:404};
 async function standaloneAllowed(actor){
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(actor));
@@ -72,7 +72,7 @@ Deno.serve(async req=>{
    // The only exception to the unavailable central lock is this specifically approved owner
    // while the server-side handover control is enabled. Never permit access/role grants.
    if(!active)return respond({error:'TEMPORARY_MODE_EXPIRED'},403);
-   const response=await fetch(BASE+'/rest/v1/rpc/'+(body.operation.startsWith('role.profile.')?'tcms3_role_profiles':'tcms3_dispatch'),{method:'POST',headers:{apikey:key,authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:ISSUER,p_actor:u.id,p_global_locked:false,p_operation:body.operation,p_payload:body.payload,p_correlation:crypto.randomUUID()}),cache:'no-store',signal:AbortSignal.timeout(7000),redirect:'error'});
+   const response=await fetch(BASE+'/rest/v1/rpc/'+(body.operation.startsWith('staff.directory.')?'tcms3_staff_registry':body.operation.startsWith('role.profile.')?'tcms3_role_profiles':'tcms3_dispatch'),{method:'POST',headers:{apikey:key,authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:ISSUER,p_actor:u.id,p_global_locked:false,p_operation:body.operation,p_payload:body.payload,p_correlation:crypto.randomUUID()}),cache:'no-store',signal:AbortSignal.timeout(7000),redirect:'error'});
    if(!response.ok)return respond({error:'SERVICE_UNAVAILABLE'},503);
    const data=await response.json();
    if(data?.error){const code=Object.hasOwn(ERROR_STATUS,data.error)?ERROR_STATUS[data.error]:503;return respond({error:code===503?'SERVICE_UNAVAILABLE':data.error},code);}

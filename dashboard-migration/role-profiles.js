@@ -60,7 +60,7 @@ function render(){
 function open(){
  session=TCMSDashboard.session;if(!session||!catalog[session.role])return;
  selected=session.role;remote=null;draft=null;editing=false;loading=false;message='';dialog.showModal();
- if(session.previewOnly){message=tr('Read-only preview. Sign in with verified operational access to load saved KPI settings.','Pré-visualização. Inicie sessão com acesso operacional verificado para carregar indicadores guardados.','唯讀預覽；已驗證的營運存取才能載入儲存指標。');render()}else readProfiles();
+ if(session.previewOnly||session.training){message=tr('Read-only preview. Sign in with verified operational access to load saved KPI settings.','Pré-visualização. Inicie sessão com acesso operacional verificado para carregar indicadores guardados.','唯讀預覽；已驗證的營運存取才能載入儲存指標。');render()}else readProfiles();
 }
 document.addEventListener('DOMContentLoaded',()=>{
  const host=document.querySelector('.hero-actions');if(!host)return;button=btn('',open);button.id='roleProfileButton';button.hidden=true;host.prepend(button);

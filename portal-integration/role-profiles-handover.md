@@ -14,3 +14,7 @@ Apply the revised launcher allowlist and verify central sign-in in the Portal re
 
 ### Maintenance ticket lifecycle
 Verified Facilities Supervisors may assign/reassign open tickets to approved Maintenance Technician memberships; assignment references are derived from server-verified identity pairs and expose only account suffixes until the Portal directory is connected. Assigned tickets are visible to the assigned technician, alongside the unassigned team queue. Closure requires a completed linked work log from the current assignee submitted after assignment, approved by someone else; the server validates the exact version and records assignment/closure audit events. New tickets start scheduled. No employee accounts are provisioned by these changes.
+
+## Employee registration and training data (27 December 2026)
+
+The Farm employee registry generates unique Farm registration references and queues requests for central HR provisioning; it never creates authentication credentials. The verified owner may also enter a read-only training dashboard containing 28 fictional employees across all 17 roles. See [employee authentication handover](employee-auth/README.md) for the central numbering, SMS and email proposals and integration requirements.

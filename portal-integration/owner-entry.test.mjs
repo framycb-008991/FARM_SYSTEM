@@ -17,6 +17,7 @@ function fixture({hash='',verified=true,otpStatus=200,standalone=false,expired=f
  if(url.includes('tcms-farm-owner')&&JSON.parse(options.body).operation==='plots.create')return expired?Response.json({error:'TEMPORARY_MODE_EXPIRED'},{status:403}):Response.json({result:{plot:{id:'synthetic'}}});
  if(url.includes('tcms-farm-owner'))return Response.json(verified?{module:'TCMS3',ownerKind:'module_owner',verified:true,...mode}:{error:'ACCESS_DENIED'},{status:verified?200:403});
  return Response.json({});};
+ vm.runInNewContext(fs.readFileSync(new URL('../docs/owner-training.js',import.meta.url),'utf8'),{window});
  vm.runInNewContext(source,{window,document,fetch,location:{hash,search:'',pathname:'/FARM_SYSTEM/owner.html'},history:{replaceState(){}},URL,URLSearchParams,AbortSignal,encodeURIComponent});
  const submit=async(id,submitter)=>el(id).handlers.submit({preventDefault(){},target:el(id),submitter});
  return {el,calls,submit,events,messages,child};
@@ -52,3 +53,13 @@ test('temporary standalone broker forwards only allowlisted operations, never ac
  await f.events.message({...e,data:{...d,operation:'plots.create',payload:{id:'synthetic'}}});assert.equal(f.messages[1].d.result.plot.id,'synthetic');assert.equal(JSON.stringify(f.messages).includes('test-session'),false);
 });
 test('server expiry closes child and reverts to preview without forwarding records',async()=>{const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink',standalone:true,expired:true});await tick();f.el('dashboardLaunch').handlers.click();await f.events.message({origin:'https://framycb-008991.github.io',source:f.child,data:{module:'TCMS3',version:1,type:'tcms.module.request',id:'123e4567-e89b-42d3-a456-426614174000',operation:'dashboard.snapshot',payload:{}}});assert.equal(f.child.closed,true);assert.equal(f.el('dashboardLaunch').textContent,'Open dashboard preview');assert.equal(f.messages[0].d.type,'tcms.module.closed')});
+
+test('verified owner training mode loads all fictional employee roles and never forwards writes',async()=>{
+ const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink',standalone:true});await tick();assert.equal(f.el('trainingLaunch').hidden,false);f.el('trainingLaunch').handlers.click();
+ const d={module:'TCMS3',version:1,type:'tcms.module.request',operation:'dashboard.snapshot',payload:{role:'administrator'},id:'123e4567-e89b-42d3-a456-426614174000'},e={origin:'https://framycb-008991.github.io',source:f.child,data:d};
+ await f.events.message(e);const s=f.messages.at(-1).d.result;assert.equal(s.training,true);assert.equal(s.ownerOperationalWrites,false);assert.equal(s.roles.length,17);assert.equal(new Set(s.records.employees.map(r=>r.requestedRole)).size,17);assert(s.records.employees.length>17);assert(s.records.employees.every(r=>r.employeeNumber.startsWith('TZ-TEST-')&&r.email.endsWith('@example.invalid')&&!r.phone));
+ assert.equal(JSON.stringify(f.calls.map(c=>JSON.parse(c.body))).includes('dashboard.snapshot'),false);
+ for(const role of s.roles){await f.events.message({...e,data:{...d,payload:{role}}});const snap=f.messages.at(-1).d.result;assert.equal(snap.role,role);assert(snap.authorizedCollections.some(c=>snap.records[c].length>0));assert.equal(snap.training,true)}
+ const before=f.calls.length;for(const operation of ['staff.directory.create','dashboard.record.submit','dashboard.record.review','plots.create','role.profile.save'])await f.events.message({...e,data:{...d,operation,payload:{id:'test'}}});
+ assert.equal(f.calls.length,before);
+});

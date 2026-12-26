@@ -24,9 +24,10 @@ jobs:
           node-version: '22'
       - name: Verify only approved public files are included
         run: |
-          test "$(find docs -type f | sort)" = "$(printf '%s\n' docs/.nojekyll docs/farm.css docs/farm.js docs/index.html docs/owner.html docs/owner.js)"
+          test "$(find docs -type f | sort)" = "$(printf '%s\n' docs/.nojekyll docs/farm.css docs/farm.js docs/index.html docs/owner-training.js docs/owner.html docs/owner.js)"
           node --check docs/farm.js
           node --check docs/owner.js
+          node --check docs/owner-training.js
           node --test portal-integration/owner-entry.test.mjs dashboard-migration/read-api.test.mjs supabase/tests/tcms_gateway.test.mjs supabase/tests/tcms_owner_gateway.test.mjs
       - name: Install pinned build and browser dependencies
         run: |

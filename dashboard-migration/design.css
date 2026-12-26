@@ -240,3 +240,4 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible { 
 .ws-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end}
 .ws-form button[type=submit]{justify-self:center;grid-column:1/-1}
 @media(max-width:600px){.ws-form{grid-template-columns:1fr}.ws-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-table-wrap table{min-width:480px}}
+.staff-legacy{display:none!important}.staff-actions{display:flex;justify-content:center;gap:.6rem;flex-wrap:wrap;margin-top:.8rem}.staff-directory .ws-form{margin:1rem 0}.training-session #migrationBanner{position:sticky;top:0;z-index:12;background:#fff1d6;color:#754200;border:2px solid #e9a83d;font-weight:800;text-align:center}

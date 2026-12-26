@@ -21,7 +21,8 @@ Object.assign(copy.zh,{dashboardLaunch:'開啟儀表板預覽',popupBlocked:'請
 Object.assign(copy.en,{dashboardLive:'Open Farm dashboards',standaloneLive:'Temporary independent administrator mode is active. Expires:',verifiedLive:'Administrator identity verified. Open the Farm dashboards to continue.',standaloneEnded:'Temporary independent mode ended. The layout preview remains available.',dashboardPassedLive:'Dashboard access check passed: all available operational role views authorized.'});
 Object.assign(copy.pt,{dashboardLive:'Abrir painéis da machamba',standaloneLive:'Modo independente temporário ativo. Expira:',verifiedLive:'Identidade do administrador verificada. Abra os painéis para continuar.',standaloneEnded:'Modo independente temporário terminado. A pré-visualização continua disponível.',dashboardPassedLive:'Teste concluído: perfis operacionais autorizados.'});
 Object.assign(copy.zh,{dashboardLive:'開啟農場儀表板',standaloneLive:'臨時獨立管理員模式已啟用。到期時間：',verifiedLive:'管理員身分已驗證。請開啟農場儀表板。',standaloneEnded:'臨時獨立模式已結束。仍可使用版面預覽。',dashboardPassedLive:'存取測試通過：已授權 可用角色介面。'});
-const LIVE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save']);
+Object.assign(copy.en,{trainingLaunch:'Training data'});Object.assign(copy.pt,{trainingLaunch:'Dados de treino'});Object.assign(copy.zh,{trainingLaunch:'開啟訓練資料'});
+const LIVE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save','staff.directory.read','staff.directory.create']);
 let standaloneExpiry=null,standaloneMode=null;
 function modeActive(){return typeof standaloneExpiry==='string'&&Number.isFinite(Date.parse(standaloneExpiry))&&Date.now()<Date.parse(standaloneExpiry)}
 function setMode(v){standaloneMode=v?.standaloneMode==='until_portal_integration'?'until_portal_integration':null;standaloneExpiry=v?.standaloneActive===true&&typeof v.standaloneExpiresAt==='string'&&Number.isFinite(Date.parse(v.standaloneExpiresAt))?v.standaloneExpiresAt:null;}
@@ -29,11 +30,11 @@ function modeEnded(){standaloneExpiry=null;closeDashboard();set('standaloneEnded
 const DASH_URL=new URL('./owner-dashboard/',REDIRECT);
 const PREVIEW_ROLES=['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant','farm_coordinator','production_point_supervisor','facilities_supervisor','maintenance_technician','system_auditor'];
 const REQ_ID=/^[0-9a-f-]{36}$/i;
-let child=null,busy=false,heartbeatBusy=false;
+let child=null,busy=false,heartbeatBusy=false,trainingChild=false,trainingRole="administrator";
 function childValid(){try{return !!child&&!child.closed&&child.location.origin===DASH_URL.origin&&[DASH_URL.pathname,DASH_URL.pathname+'index.html'].includes(child.location.pathname)&&!child.location.search&&(!child.location.hash||/^#\/(?:en-GB|pt-MZ|zh-TW)\/dashboard\/(?:management|technician|production|admin|ops|entry|coordination|point|facilities|maintenance|audit)$/.test(child.location.hash));}catch{return false;}}
-function closeDashboard(){const w=child;child=null;busy=false;if(w&&!w.closed){try{w.postMessage({module:'TCMS3',version:1,type:'tcms.module.closed'},DASH_URL.origin);w.close();}catch{}}}
+function closeDashboard(){const w=child;child=null;busy=false;trainingChild=false;if(w&&!w.closed){try{w.postMessage({module:'TCMS3',version:1,type:'tcms.module.closed'},DASH_URL.origin);w.close();}catch{}}}
 const by=id=>document.getElementById(id);let lang='en',status='ready',token=null,generation=0,setupAllowed=false;
-function render(){const t=copy[lang];document.documentElement.lang=lang==='zh'?'zh-Hant':lang;document.querySelectorAll('[data-copy]').forEach(el=>el.textContent=t[el.dataset.copy]);by('ownerStatus').textContent=t[status];by('ownerForm').hidden=status==='checking'||!!token;by('setupPassword').hidden=!token||!setupAllowed;by('signOut').hidden=!token;by('dashboardCheck').hidden=!token;by('dashboardLaunch').hidden=!token;by('dashboardLaunch').textContent=modeActive()?t.dashboardLive:t.dashboardLaunch;const mode=by('standaloneStatus');mode.hidden=!token||!modeActive();mode.textContent=modeActive()?(standaloneMode==='until_portal_integration'?({en:'Independent owner access until Portal integration; current sign-in expires:',pt:'Acesso independente até à integração do Portal; sessão atual expira:',zh:'獨立管理員存取至 Portal 整合完成；本次登入到期：'}[lang]):t.standaloneLive)+' '+new Date(standaloneExpiry).toLocaleString(lang==='zh'?'zh-TW':lang==='pt'?'pt-PT':'en-GB',{timeZone:'UTC',timeZoneName:'short'}):'';}
+function render(){const t=copy[lang];document.documentElement.lang=lang==='zh'?'zh-Hant':lang;document.querySelectorAll('[data-copy]').forEach(el=>el.textContent=t[el.dataset.copy]);by('ownerStatus').textContent=t[status];by('ownerForm').hidden=status==='checking'||!!token;by('setupPassword').hidden=!token||!setupAllowed;by('signOut').hidden=!token;by('dashboardCheck').hidden=!token;by('dashboardLaunch').hidden=!token;by('trainingLaunch').hidden=!token||!modeActive();by('dashboardLaunch').textContent=modeActive()?t.dashboardLive:t.dashboardLaunch;const mode=by('standaloneStatus');mode.hidden=!token||!modeActive();mode.textContent=modeActive()?(standaloneMode==='until_portal_integration'?({en:'Independent owner access until Portal integration; current sign-in expires:',pt:'Acesso independente até à integração do Portal; sessão atual expira:',zh:'獨立管理員存取至 Portal 整合完成；本次登入到期：'}[lang]):t.standaloneLive)+' '+new Date(standaloneExpiry).toLocaleString(lang==='zh'?'zh-TW':lang==='pt'?'pt-PT':'en-GB',{timeZone:'UTC',timeZoneName:'short'}):'';}
 function set(s){status=s;render();}
 by('ownerLanguage').addEventListener('change',e=>{if(Object.hasOwn(copy,e.target.value)){lang=e.target.value;render();}});
 async function verify(access,allowSetup=false){
@@ -96,13 +97,15 @@ by('dashboardCheck').addEventListener('click',async()=>{
 });
 async function signOut(message='signedOut'){const active=token;closeDashboard();standaloneExpiry=null;token=null;setupAllowed=false;generation++;set(message);if(active)try{await fetch(BASE+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});}catch{}}
 by('signOut').addEventListener('click',()=>signOut());
-by('dashboardLaunch').addEventListener('click',()=>{
- if(!token)return;
- if(childValid()){child.focus();return;}
- closeDashboard();
+function openDashboard(training=false){
+ if(!token||training&&!modeActive())return;
+ if(childValid()&&trainingChild===training){child.focus();return;}
+ closeDashboard();trainingChild=training;trainingRole='administrator';
  child=window.open(DASH_URL.href,'_blank');
- if(!child)set('popupBlocked');
-});
+ if(!child){trainingChild=false;set('popupBlocked');}
+}
+by('dashboardLaunch').addEventListener('click',()=>openDashboard(false));
+by('trainingLaunch').addEventListener('click',()=>openDashboard(true));
 window.addEventListener('message',async e=>{
  const d=e.data,w=child,active=token,check=generation;
  if(!active||!w||e.origin!==DASH_URL.origin||e.source!==w||!childValid()||d?.module!=='TCMS3'||d.version!==1)return;
@@ -111,6 +114,20 @@ window.addEventListener('message',async e=>{
  const reply=(ok,result)=>{if(child===w&&childValid()&&token===active&&generation===check)w.postMessage({module:'TCMS3',version:1,type:'tcms.module.response',id:d.id,ok,...(ok?{result}:{})},DASH_URL.origin)};
  busy=true;
  try{
+  if(trainingChild){
+   // Every training request revalidates the owner; NO training request reaches a business-operation RPC.
+   if(!modeActive()||!['dashboard.snapshot','role.profile.read','points.read','plots.read'].includes(d.operation)){reply(false);return}
+   const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
+   const v=await r.json();if(!r.ok||v.verified!==true||v.ownerKind!=='module_owner'||v.standaloneActive!==true||v.standaloneExpiresAt!==standaloneExpiry){reply(false);if(child===w&&token===active&&generation===check)await signOut('sessionEnded');return}
+   if(child!==w||token!==active||generation!==check||!trainingChild)return;
+   if(d.operation==='dashboard.snapshot'){
+    if(Object.keys(d.payload).some(k=>k!=='role')||(d.payload.role!==undefined&&!PREVIEW_ROLES.includes(d.payload.role))){reply(false);return}
+    trainingRole=d.payload.role||'administrator';reply(true,window.TCMSOwnerTraining.snapshot(trainingRole,standaloneExpiry));
+   }else if(d.operation==='role.profile.read')reply(true,{readableRoles:[trainingRole],editableRoles:[],profiles:{}});
+   else if(d.operation==='points.read')reply(true,window.TCMSOwnerTraining.points());
+   else reply(true,window.TCMSOwnerTraining.plots());
+   return;
+  }
   if(modeActive()){
    const body=JSON.stringify({operation:d.operation,payload:d.payload});if(body.length>256*1024){reply(false);return;}
    const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(19000)});
