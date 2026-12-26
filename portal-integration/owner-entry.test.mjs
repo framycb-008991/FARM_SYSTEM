@@ -46,7 +46,7 @@ test('unverified visitor cannot open dashboard broker',async()=>{const f=fixture
 
 
 test('temporary standalone broker forwards only allowlisted operations, never access changes or credentials',async()=>{
- const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink',standalone:true});await tick();assert.equal(f.el('dashboardLaunch').textContent,'Open Farm dashboards');assert.equal(f.el('standaloneStatus').hidden,false);f.el('dashboardLaunch').handlers.click();
+ const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink',standalone:true});await tick();assert.equal(f.el('dashboardLaunch').textContent,'Open dashboards');assert.equal(f.el('standaloneStatus').hidden,false);f.el('dashboardLaunch').handlers.click();
  const d={module:'TCMS3',version:1,type:'tcms.module.request',operation:'dashboard.snapshot',payload:{},id:'123e4567-e89b-42d3-a456-426614174000'},e={origin:'https://framycb-008991.github.io',source:f.child,data:d};
  await f.events.message({...e,data:{...d,operation:'access.decide'}});assert.equal(f.calls.length,1);
  await f.events.message(e);assert.equal(f.messages[0].d.result.previewOnly,false);
