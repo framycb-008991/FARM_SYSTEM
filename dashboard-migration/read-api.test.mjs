@@ -76,3 +76,17 @@ test('offline draft is encrypted, scope-bound, fails wrong passphrase and tamper
  context.TCMSDashboard.session={...session,role:'driver'};await assert.rejects(a.sealDraft(access,id,'createFieldReport',payload));assert.equal(data.get(key),raw)
 });
 
+test('facilities may assign only a verified technician; closure must return authoritative completion evidence',async()=>{
+ const f=fixture(),id='123e4567-e89b-42d3-a456-426614174091',key='MT-'+'a'.repeat(32);
+ const p=f.window.TCMSDashboard.snapshot();
+ f.reply({...record,role:'facilities_supervisor',roles:['facilities_supervisor'],authorizedCollections:['opsMaintenanceTickets','maintenanceAssignees'],records:{opsMaintenanceTickets:[{id,status:'v.agendado',version:1}],maintenanceAssignees:[{id:key,accountRef:'123456789012'}]}});
+ await p;
+ assert.equal((await f.window.MockAPI.maintenanceAction(id,'assign','MT-'+'b'.repeat(32))).ok,false);
+ assert.equal((await f.window.MockAPI.maintenanceAction(id,'close')).ok,false);
+ let a=f.window.MockAPI.maintenanceAction(id,'assign',key);
+ assert.equal(f.sent.at(-1).d.payload.expectedVersion,1);
+ f.reply({record:{id,status:'v.em_curso',version:2,assigneeKey:key,syncStatus:'synced'}});assert.equal((await a).ok,true);
+ a=f.window.MockAPI.maintenanceAction(id,'close');f.reply({record:{id,status:'v.concluido',version:3,syncStatus:'synced'}});assert.equal((await a).ok,false);
+ a=f.window.MockAPI.maintenanceAction(id,'close');f.reply({record:{id,status:'v.concluido',version:3,completionLogId:'log-1',syncStatus:'synced'}});assert.equal((await a).ok,true);
+ assert.equal((await f.window.MockAPI.maintenanceAction(id,'assign',key)).ok,false);
+});
