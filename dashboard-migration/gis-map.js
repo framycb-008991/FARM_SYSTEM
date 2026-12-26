@@ -99,6 +99,7 @@
       style: f => plotStyle(f.properties),
       onEachFeature: (f, layer) => {
         layer.bindPopup(popupHtml(f.properties));
+        if(!inst.editor){const label=document.createElement('span');label.textContent=f.properties.name;layer.bindTooltip(label,{permanent:true,direction:'center',className:'v2-plot-label'});}
         if (onPlotClick) layer.on('click', () => onPlotClick(f.properties));
       }
     }).addTo(inst.layerGroup);
@@ -110,9 +111,19 @@
   }
 
   function caption(container){const el=document.createElement('p');el.className='gis-caption';el.textContent=msg('Private coordinate grid · satellite imagery disabled to avoid sharing farm locations.','Grelha privada · imagens de satélite desactivadas para não partilhar a localização.','私密座標網格 · 已停用衛星影像以避免分享農場位置。');container.prepend(el);return el}
-  function initReadOnly(containerId){
-    if(!TCMSDashboard.session)return;
-    whenLeafletReady(containerId,async()=>{if(!TCMSDashboard.session)return;const inst=initBase(containerId);if(!inst.caption)inst.caption=caption(document.getElementById(containerId).parentElement);try{await renderPlots(inst)}catch{showToast(unavailable(),'warning')}});
+  function focusReadOnly(containerId,plotId){
+    const inst=instances[containerId];if(!inst||inst.editor)return;
+    inst.focusId=plotId;
+    inst.layerGroup.eachLayer(group=>{if(typeof group.eachLayer!=='function')return;group.eachLayer(layer=>{if(layer.feature?.properties?.id===plotId&&layer.getBounds){if(layer.getBounds().isValid()){inst.map.fitBounds(layer.getBounds(),{maxZoom:18,padding:[24,24],animate:false});layer.openPopup()}}})});
+  }
+  function fitReadOnly(containerId){const inst=instances[containerId];if(!inst||inst.editor)return;inst.map.closePopup();inst.layerGroup.eachLayer(group=>{if(group.getBounds&&group.getBounds().isValid())inst.map.fitBounds(group.getBounds(),{maxZoom:19,padding:[18,18],animate:false})})}
+  function destroyReadOnly(containerId){
+    const inst=instances[containerId];if(!inst||inst.editor)return;delete instances[containerId];inst.map.stop();inst.map.remove();inst.caption?.remove();
+  }
+  function initReadOnly(containerId,onPlotClick,focusId){
+    const session=TCMSDashboard.session;
+    if(!session)return;
+    whenLeafletReady(containerId,async()=>{if(session!==TCMSDashboard.session||!document.getElementById(containerId))return;const inst=initBase(containerId);if(!inst.caption&&containerId!=='v2ReadMap')inst.caption=caption(document.getElementById(containerId).parentElement);refreshMapSize(inst);try{await renderPlots(inst,onPlotClick);if(focusId&&instances[containerId]===inst)focusReadOnly(containerId,focusId)}catch{if(instances[containerId]===inst)showToast(unavailable(),'warning')}});
   }
   /* --- Mode 2: Editor (deliverable B) --------------------------------------- */
   function editorToolbarHtml() {
@@ -146,6 +157,7 @@
   }
 
   async function initEditor(containerId) {
+    const s=TCMSDashboard.session;if(!s)return;if(s.training||s.previewOnly||s.ownerKind&&!s.ownerOperationalWrites){initReadOnly(containerId);return null}
     whenLeafletReady(containerId, () => initEditorInner(containerId));
     return instances[containerId] || null;
   }
@@ -293,6 +305,6 @@
   function clear(){pause();for(const [id,inst] of Object.entries(instances)){const el=document.getElementById(id);delete instances[id];inst.map.stop();inst.map.remove();inst.caption?.remove();el?.parentElement?.querySelector('.map-toolbar')?.remove();el?.parentElement?.querySelector('.map-meta-form')?.remove()}}
   global.addEventListener('tcms-dashboard-cleared',clear);
   global.addEventListener('pagehide',clear);
-  global.FarmMap = { initReadOnly, initEditor, flushQueue, readQueue,pause,clear };
+  global.FarmMap = { initReadOnly, focusReadOnly, fitReadOnly, destroyReadOnly, colorForCrop:cropColor, initEditor, flushQueue, readQueue,pause,clear };
 
 })(typeof window !== 'undefined' ? window : globalThis);
