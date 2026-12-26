@@ -77,6 +77,13 @@ Deno.serve(async req=>{
    const data=await response.json();
    if(data?.error){const code=Object.hasOwn(ERROR_STATUS,data.error)?ERROR_STATUS[data.error]:503;return respond({error:code===503?'SERVICE_UNAVAILABLE':data.error},code);}
    if(body.operation==='dashboard.snapshot'&&(data?.module!=='TCMS3'||data.ownerKind!=='module_owner'||data.userId!==u.id||data.role!==(body.payload.role||'administrator')))return respond({error:'ACCESS_DENIED'},403);
+   // Display-only profile of the authenticated actor, never an authorization claim.
+   // No employee number is asserted before central HR integration and no remote avatar URL is returned.
+   if(body.operation==='dashboard.snapshot'){
+    const name=typeof u.user_metadata?.full_name==='string'?u.user_metadata.full_name.trim().replace(/[\u0000-\u001f\u007f]/g,'').slice(0,120):'';
+    const email=typeof u.email==='string'&&u.email.length<=254?u.email:'';
+    if(name||email)data.accountProfile={displayName:name||email};
+   }
    return respond({result:data,standaloneExpiresAt:status.standaloneExpiresAt,standaloneMode:status.standaloneMode,ownerOperationalWrites:true},200);
   }
   return respond({module:'TCMS3',ownerKind:'module_owner',verified:true,...status},200);

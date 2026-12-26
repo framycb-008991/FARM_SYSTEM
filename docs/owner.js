@@ -125,7 +125,7 @@ window.addEventListener('message',async e=>{
     trainingRole=d.payload.role||'administrator';reply(true,window.TCMSOwnerTraining.snapshot(trainingRole,standaloneExpiry));
    }else if(d.operation==='role.profile.read')reply(true,{readableRoles:[trainingRole],editableRoles:[],profiles:{}});
    else if(d.operation==='points.read')reply(true,window.TCMSOwnerTraining.points());
-   else reply(true,window.TCMSOwnerTraining.plots());
+   else reply(true,window.TCMSOwnerTraining.plots(trainingRole));
    return;
   }
   if(modeActive()){
