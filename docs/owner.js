@@ -22,7 +22,7 @@ Object.assign(copy.en,{dashboardLive:'Open dashboards',standaloneLive:'Temporary
 Object.assign(copy.pt,{dashboardLive:'Painéis',standaloneLive:'Modo independente temporário ativo. Expira:',verifiedLive:'Identidade do administrador verificada. Abra os painéis para continuar.',standaloneEnded:'Modo independente temporário terminado. A pré-visualização continua disponível.',dashboardPassedLive:'Teste concluído: perfis operacionais autorizados.'});
 Object.assign(copy.zh,{dashboardLive:'農場儀表板',standaloneLive:'臨時獨立管理員模式已啟用。到期時間：',verifiedLive:'管理員身分已驗證。請開啟農場儀表板。',standaloneEnded:'臨時獨立模式已結束。仍可使用版面預覽。',dashboardPassedLive:'存取測試通過：已授權 可用角色介面。'});
 Object.assign(copy.en,{trainingLaunch:'Training data'});Object.assign(copy.pt,{trainingLaunch:'Dados de treino'});Object.assign(copy.zh,{trainingLaunch:'開啟訓練資料'});
-const LIVE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save','staff.directory.read','staff.directory.create']);
+const LIVE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save','staff.directory.read','staff.directory.create','tasks.read','tasks.create','tasks.transition','executive.summary','environment.forecast','environment.imagery']);
 let standaloneExpiry=null,standaloneMode=null;
 function modeActive(){return typeof standaloneExpiry==='string'&&Number.isFinite(Date.parse(standaloneExpiry))&&Date.now()<Date.parse(standaloneExpiry)}
 function setMode(v){standaloneMode=v?.standaloneMode==='until_portal_integration'?'until_portal_integration':null;standaloneExpiry=v?.standaloneActive===true&&typeof v.standaloneExpiresAt==='string'&&Number.isFinite(Date.parse(v.standaloneExpiresAt))?v.standaloneExpiresAt:null;}
@@ -116,7 +116,7 @@ window.addEventListener('message',async e=>{
  try{
   if(trainingChild){
    // Every training request revalidates the owner; NO training request reaches a business-operation RPC.
-   if(!modeActive()||!['dashboard.snapshot','role.profile.read','points.read','plots.read'].includes(d.operation)){reply(false);return}
+   if(!modeActive()||!['dashboard.snapshot','role.profile.read','points.read','plots.read','tasks.read','executive.summary'].includes(d.operation)){reply(false);return}
    const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
    const v=await r.json();if(!r.ok||v.verified!==true||v.ownerKind!=='module_owner'||v.standaloneActive!==true||v.standaloneExpiresAt!==standaloneExpiry){reply(false);if(child===w&&token===active&&generation===check)await signOut('sessionEnded');return}
    if(child!==w||token!==active||generation!==check||!trainingChild)return;
@@ -124,6 +124,8 @@ window.addEventListener('message',async e=>{
     if(Object.keys(d.payload).some(k=>k!=='role')||(d.payload.role!==undefined&&!PREVIEW_ROLES.includes(d.payload.role))){reply(false);return}
     trainingRole=d.payload.role||'administrator';reply(true,window.TCMSOwnerTraining.snapshot(trainingRole,standaloneExpiry));
    }else if(d.operation==='role.profile.read')reply(true,{readableRoles:[trainingRole],editableRoles:[],profiles:{}});
+   else if(d.operation==='tasks.read')reply(true,window.TCMSOwnerTraining.tasks(trainingRole));
+   else if(d.operation==='executive.summary')reply(true,window.TCMSOwnerTraining.executive(trainingRole,d.payload));
    else if(d.operation==='points.read')reply(true,window.TCMSOwnerTraining.points());
    else reply(true,window.TCMSOwnerTraining.plots(trainingRole));
    return;

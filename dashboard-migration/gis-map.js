@@ -305,6 +305,20 @@
   function clear(){pause();for(const [id,inst] of Object.entries(instances)){const el=document.getElementById(id);delete instances[id];inst.map.stop();inst.map.remove();inst.caption?.remove();el?.parentElement?.querySelector('.map-toolbar')?.remove();el?.parentElement?.querySelector('.map-meta-form')?.remove()}}
   global.addEventListener('tcms-dashboard-cleared',clear);
   global.addEventListener('pagehide',clear);
-  global.FarmMap = { initReadOnly, focusReadOnly, fitReadOnly, destroyReadOnly, colorForCrop:cropColor, initEditor, flushQueue, readQueue,pause,clear };
+  function initEnvironment(containerId,withPlots){
+    if(!TCMSDashboard.session)return;
+    if(withPlots){initReadOnly(containerId);return}
+    whenLeafletReady(containerId,()=>{if(TCMSDashboard.session&&document.getElementById(containerId)){const inst=initBase(containerId);refreshMapSize(inst)}});
+  }
+  function showImagery(containerId,r){
+    const inst=instances[containerId],s=TCMSDashboard.session;
+    if(!inst||inst.editor||!s||s.training||s.previewOnly||r?.source!=='EOxCloudless'||r.year!==2016||JSON.stringify(r.bounds)!=='[[-19.36,34.04],[-19.32,34.08]]'||typeof r.jpeg!=='string'||r.jpeg.length>1334000||!/^\/9j\/[A-Za-z0-9+/=]+$/.test(r.jpeg))return false;
+    if(inst.imagery)inst.map.removeLayer(inst.imagery);
+    const overlay=L.imageOverlay('data:image/jpeg;base64,'+r.jpeg,r.bounds,{interactive:false,opacity:1,alt:'Historical 2016 Sentinel-2 imagery'}).addTo(inst.map);
+    overlay.bringToBack();overlay.on('error',()=>{if(instances[containerId]===inst){inst.map.removeLayer(overlay);showToast(unavailable(),'warning')}});
+    inst.imagery=overlay;inst.map.fitBounds(r.bounds,{maxZoom:17,padding:[10,10],animate:false});return true
+  }
+  function hideImagery(containerId){const inst=instances[containerId];if(inst?.imagery){inst.map.removeLayer(inst.imagery);inst.imagery=null}}
+  global.FarmMap = { initEnvironment,showImagery,hideImagery,initReadOnly, focusReadOnly, fitReadOnly, destroyReadOnly, colorForCrop:cropColor, initEditor, flushQueue, readQueue,pause,clear };
 
 })(typeof window !== 'undefined' ? window : globalThis);
