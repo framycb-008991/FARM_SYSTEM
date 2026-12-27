@@ -19,14 +19,15 @@
 (function (global) {
   'use strict';
 
-  const MECUZI_CENTER = [-19.343234, 34.058093];
+  const MECUZI_CENTER = [-19.34, 34.24]; // approximate Ponto C, never survey coordinates
   const MAP_ZOOM = 17;
   const MAP_MAX_ZOOM = 22;
   const msg = (en,pt,zh) => currentLocale==='pt-MZ'?pt:currentLocale==='zh-TW'?zh:en;
   const unavailable=()=>msg('Unable to load or confirm the record. Check your TCMS session and retry.','Não foi possível carregar ou confirmar o registo. Verifique a sessão TCMS e tente novamente.','無法載入或確認記錄。請檢查 TCMS 工作階段後重試。');
   const validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
   function validPlot(p){return p&&validId(p.id)&&validId(p.productionPointId)&&typeof p.name==='string'&&p.name.length<=200&&Number.isSafeInteger(p.version)&&p.version>0&&Number(p.areaHectares)>0&&['on-track','attention-needed','fallow','harvest','active'].includes(p.status)&&p.geometry?.type==='Polygon'&&p.geometry.coordinates?.length===1&&p.geometry.coordinates[0]?.length<=2001&&p.geometry.coordinates[0]?.length>=4&&p.geometry.coordinates[0].every(v=>v.length===2&&FarmGeo.isValidPosition(v))}
-  async function fetchPlots(){const data=await TCMSDashboard.gis('plots.read');if(!Array.isArray(data.plots)||!data.plots.every(validPlot))throw Error('invalid plot response');return data.plots}
+  function validBoundary(b){const g=b?.geometry,ring=g?.coordinates?.[0];return validId(b?.farmId)&&typeof b.name==='string'&&b.name.length<=200&&g?.type==='Polygon'&&g.coordinates.length===1&&Array.isArray(ring)&&ring.length>=4&&ring.length<=2001&&ring.every(v=>Array.isArray(v)&&v.length===2&&FarmGeo.isValidPosition(v))&&Number(b.declaredAreaHectares)>0}
+  async function fetchPlots(){const data=await TCMSDashboard.gis('plots.read');if(!Array.isArray(data.plots)||!data.plots.every(validPlot))throw Error('invalid plot response');const boundaries=data.farmBoundaries??[];if(!Array.isArray(boundaries)||!boundaries.every(validBoundary))throw Error('invalid perimeter response');return {plots:data.plots,boundaries:TCMSDashboard.session?.training?[]:boundaries}}
   async function fetchPoints(){const data=await TCMSDashboard.gis('points.read');if(!Array.isArray(data)||!data.every(p=>validId(p.id)&&typeof p.name==='string'))throw Error('invalid point response');return data}
   const readQueue=()=>[];const flushQueue=async()=>({synced:0,remaining:0});
   // Color-coding: deterministic per crop type (executive map legend, §C).
@@ -92,9 +93,11 @@
   }
 
   async function renderPlots(inst, onPlotClick) {
-    const session=TCMSDashboard.session;const plots = await fetchPlots();
+    const session=TCMSDashboard.session;const {plots,boundaries} = await fetchPlots();
     if(session!==TCMSDashboard.session||!Object.values(instances).includes(inst))return [];
     inst.layerGroup.clearLayers();
+    const perimeter=L.geoJSON(boundaries.map(b=>({type:'Feature',geometry:b.geometry,properties:b})),{style:{color:'#ff6d19',weight:3,fillColor:'#ffb15d',fillOpacity:.045,dashArray:'8 5',className:'farm-perimeter'},onEachFeature:(f,layer)=>{const panel=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('div');title.textContent=f.properties.name+' · '+msg('Farm perimeter','Perímetro da machamba','農場邊界');detail.textContent=Number(f.properties.declaredAreaHectares).toLocaleString()+' ha · '+msg('declared area (source file)','área declarada (ficheiro de origem)','申報面積（來源檔案）');panel.append(title,detail);layer.bindPopup(panel);const label=document.createElement('span');label.textContent=title.textContent+' · '+Number(f.properties.declaredAreaHectares)+' ha';layer.bindTooltip(label,{sticky:true})}}).addTo(inst.layerGroup);
+    inst.perimeterBounds=perimeter.getBounds();
     const gj = L.geoJSON(plots.map(p => ({ type: 'Feature', geometry: p.geometry, properties: p })), {
       style: f => plotStyle(f.properties),
       onEachFeature: (f, layer) => {
@@ -106,7 +109,7 @@
     // Keep every map focused on the configured farm location. Fitting to
     // stored plot bounds could move the viewport away from the requested
     // coordinates when existing plots are elsewhere in the dataset.
-    if(plots.length&&gj.getBounds().isValid())inst.map.fitBounds(gj.getBounds(),{maxZoom:19,padding:[15,15],animate:false});
+    if(inst.perimeterBounds.isValid())inst.map.fitBounds(inst.perimeterBounds,{maxZoom:17,padding:[15,15],animate:false});else if(plots.length&&gj.getBounds().isValid())inst.map.fitBounds(gj.getBounds(),{maxZoom:19,padding:[15,15],animate:false});
     return plots;
   }
 
@@ -116,7 +119,7 @@
     inst.focusId=plotId;
     inst.layerGroup.eachLayer(group=>{if(typeof group.eachLayer!=='function')return;group.eachLayer(layer=>{if(layer.feature?.properties?.id===plotId&&layer.getBounds){if(layer.getBounds().isValid()){inst.map.fitBounds(layer.getBounds(),{maxZoom:18,padding:[24,24],animate:false});layer.openPopup()}}})});
   }
-  function fitReadOnly(containerId){const inst=instances[containerId];if(!inst||inst.editor)return;inst.map.closePopup();inst.layerGroup.eachLayer(group=>{if(group.getBounds&&group.getBounds().isValid())inst.map.fitBounds(group.getBounds(),{maxZoom:19,padding:[18,18],animate:false})})}
+  function fitReadOnly(containerId){const inst=instances[containerId];if(!inst||inst.editor)return;inst.map.closePopup();if(inst.perimeterBounds?.isValid()){inst.map.fitBounds(inst.perimeterBounds,{maxZoom:17,padding:[18,18],animate:false});return}inst.layerGroup.eachLayer(group=>{if(group.getBounds&&group.getBounds().isValid())inst.map.fitBounds(group.getBounds(),{maxZoom:19,padding:[18,18],animate:false})})}
   function destroyReadOnly(containerId){
     const inst=instances[containerId];if(!inst||inst.editor)return;delete instances[containerId];inst.map.stop();inst.map.remove();inst.caption?.remove();
   }
@@ -312,11 +315,11 @@
   }
   function showImagery(containerId,r){
     const inst=instances[containerId],s=TCMSDashboard.session;
-    if(!inst||inst.editor||!s||s.training||s.previewOnly||r?.source!=='EOxCloudless'||r.year!==2016||JSON.stringify(r.bounds)!=='[[-19.36,34.04],[-19.32,34.08]]'||typeof r.jpeg!=='string'||r.jpeg.length>1334000||!/^\/9j\/[A-Za-z0-9+/=]+$/.test(r.jpeg))return false;
+    if(!inst||inst.editor||!s||s.training||s.previewOnly||r?.source!=='EOxCloudless'||r.year!==2016||JSON.stringify(r.bounds)!=='[[-19.36,34.21],[-19.3,34.27]]'||typeof r.jpeg!=='string'||r.jpeg.length>1334000||!/^\/9j\/[A-Za-z0-9+/=]+$/.test(r.jpeg))return false;
     if(inst.imagery)inst.map.removeLayer(inst.imagery);
     const overlay=L.imageOverlay('data:image/jpeg;base64,'+r.jpeg,r.bounds,{interactive:false,opacity:1,alt:'Historical 2016 Sentinel-2 imagery'}).addTo(inst.map);
     overlay.bringToBack();overlay.on('error',()=>{if(instances[containerId]===inst){inst.map.removeLayer(overlay);showToast(unavailable(),'warning')}});
-    inst.imagery=overlay;inst.map.fitBounds(r.bounds,{maxZoom:17,padding:[10,10],animate:false});return true
+    inst.imagery=overlay;inst.map.fitBounds(inst.perimeterBounds?.isValid()?inst.perimeterBounds:r.bounds,{maxZoom:17,padding:[10,10],animate:false});return true
   }
   function hideImagery(containerId){const inst=instances[containerId];if(inst?.imagery){inst.map.removeLayer(inst.imagery);inst.imagery=null}}
   global.FarmMap = { initEnvironment,showImagery,hideImagery,initReadOnly, focusReadOnly, fitReadOnly, destroyReadOnly, colorForCrop:cropColor, initEditor, flushQueue, readQueue,pause,clear };
