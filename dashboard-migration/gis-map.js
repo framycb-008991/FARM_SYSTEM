@@ -69,7 +69,15 @@
   async function loadSatellite(id){
     const inst=instances[id];if(!inst||!live(inst)||inst.session.training||inst.session.previewOnly||inst.loadingImagery)return false;
     inst.loadingImagery=true;inst.satButton.disabled=true;const save=inst.editor?.saveButton,prior=save?.disabled;if(save)save.disabled=true;inst.satStatus.textContent=msg('Loading satellite…','A carregar satélite…','載入衛星影像…');
-    try{const r=inst.imageData||await TCMSDashboard.workspaceRequest('environment.imagery',{});if(!live(inst))return false;if(!showImagery(id,r))throw Error('imagery invalid');inst.imageData=r;return true}
+    try{
+      // Prefer the checked-in-release regional image. No owner bridge or external
+      // map requests, and no precise plot coordinates leave the dashboard.
+      const env=global.TCMSPublicEnvironment;
+      if(env?.canUse(inst.session)&&await displayImage(inst,env.satellitePath,env.bounds,'local'))return true;
+      if(!live(inst))return false;
+      const r=inst.imageData||await TCMSDashboard.workspaceRequest('environment.imagery',{});
+      if(!live(inst))return false;if(!await showImagery(id,r))throw Error('imagery invalid');inst.imageData=r;return true;
+    }
     catch{if(live(inst)){inst.satStatus.textContent=msg('Satellite unavailable · retry Show satellite','Satélite indisponível · tente novamente','衛星影像無法載入・請重試');inst.satButton.textContent=msg('Show satellite','Mostrar satélite','顯示衛星')}return false}
     finally{inst.loadingImagery=false;if(live(inst)){inst.satButton.disabled=false;if(save)save.disabled=prior}}
   }
@@ -378,14 +386,24 @@
     if(withPlots)return initReadOnly(containerId);
     return whenLeafletReady(containerId,()=>{if(TCMSDashboard.session&&document.getElementById(containerId)){const inst=initBase(containerId);refreshMapSize(inst);return inst}});
   }
+  function displayImage(inst,url,bounds,kind){
+    if(!live(inst))return Promise.resolve(false);
+    if(inst.imagery)inst.map.removeLayer(inst.imagery);
+    return new Promise(resolve=>{
+      const overlay=L.imageOverlay(url,bounds,{interactive:false,opacity:1,alt:'Historical Sentinel-2 satellite imagery',attribution:'<a href="https://s2maps.eu" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless</a> by EOX IT Services GmbH · modified Copernicus Sentinel data 2016 &amp; 2017 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>'});
+      let done=false;const finish=ok=>{if(done)return;done=true;clearTimeout(timer);overlay.off('load',loaded);overlay.off('error',failed);
+        if(!live(inst))return resolve(false);
+        if(!ok){if(inst.map.hasLayer(overlay))inst.map.removeLayer(overlay);if(inst.imagery===overlay)inst.imagery=null;return resolve(false)}
+        inst.imagery=overlay;inst.satButton.textContent=msg('Hide satellite','Ocultar satélite','隱藏衛星');inst.satStatus.textContent=msg('Sentinel-2 · 2016 archive','Sentinel-2 · arquivo de 2016','Sentinel-2・2016 年歷史影像')+(kind==='local'?msg(' · bundled imagery',' · imagem incluída','・內建影像'):'');resolve(true)};
+      const loaded=()=>finish(true),failed=()=>finish(false),timer=setTimeout(failed,7000);
+      overlay.on('load',loaded);overlay.on('error',failed);inst.imagery=overlay;overlay.addTo(inst.map);overlay.bringToBack();
+      inst.map.fitBounds(inst.perimeterBounds?.isValid()?inst.perimeterBounds:bounds,{maxZoom:17,padding:[10,10],animate:false});
+    });
+  }
   function showImagery(containerId,r){
     const inst=instances[containerId],s=TCMSDashboard.session;
-    if(!inst||!s||s.training||s.previewOnly||r?.source!=='EOxCloudless'||r.year!==2016||JSON.stringify(r.bounds)!=='[[-19.36,34.21],[-19.3,34.27]]'||typeof r.jpeg!=='string'||r.jpeg.length>1334000||!/^\/9j\/[A-Za-z0-9+/=]+$/.test(r.jpeg))return false;
-    if(inst.imagery)inst.map.removeLayer(inst.imagery);
-    const overlay=L.imageOverlay('data:image/jpeg;base64,'+r.jpeg,r.bounds,{interactive:false,opacity:1,alt:'Historical 2016 Sentinel-2 imagery',attribution:'EOxCloudless by EOX IT Services GmbH · Contains modified Copernicus Sentinel data 2016 · CC BY 4.0'}).addTo(inst.map);
-    overlay.bringToBack();overlay.on('error',()=>{if(instances[containerId]===inst){inst.map.removeLayer(overlay);inst.imagery=null;inst.imageData=null;inst.satButton.textContent=msg('Show satellite','Mostrar satélite','顯示衛星');inst.satStatus.textContent=msg('Satellite image could not be decoded · retry','Imagem indisponível · tente novamente','影像無法解碼・請重試')}});
-    overlay.on('load',()=>{if(live(inst)){inst.satButton.textContent=msg('Hide satellite','Ocultar satélite','隱藏衛星');inst.satStatus.textContent='EOxCloudless · Sentinel-2 (2016) · CC BY 4.0';}});
-    inst.imagery=overlay;inst.map.fitBounds(inst.perimeterBounds?.isValid()?inst.perimeterBounds:r.bounds,{maxZoom:17,padding:[10,10],animate:false});return true
+    if(!inst||!s||s.training||s.previewOnly||r?.source!=='EOxCloudless'||r.year!==2016||JSON.stringify(r.bounds)!=='[[-19.36,34.21],[-19.3,34.27]]'||typeof r.jpeg!=='string'||r.jpeg.length>1334000||!/^\/9j\/[A-Za-z0-9+/=]+$/.test(r.jpeg))return Promise.resolve(false);
+    return displayImage(inst,'data:image/jpeg;base64,'+r.jpeg,r.bounds,'gateway');
   }
   function hideImagery(containerId){const inst=instances[containerId];if(inst?.imagery){inst.map.removeLayer(inst.imagery);inst.imagery=null}}
   global.FarmMap = { initEnvironment,loadSatellite,showImagery,hideImagery,initReadOnly, focusReadOnly, fitReadOnly, destroyReadOnly, colorForCrop:cropColor, initEditor, flushQueue, readQueue,pause,clear };

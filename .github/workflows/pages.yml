@@ -28,7 +28,7 @@ jobs:
           node --check docs/farm.js
           node --check docs/owner.js
           node --check docs/owner-training.js
-          node --test portal-integration/owner-entry.test.mjs dashboard-migration/read-api.test.mjs supabase/tests/tcms_gateway.test.mjs supabase/tests/tcms_owner_gateway.test.mjs
+          node --test portal-integration/owner-entry.test.mjs dashboard-migration/read-api.test.mjs dashboard-migration/environment-public.test.mjs supabase/tests/tcms_gateway.test.mjs supabase/tests/tcms_owner_gateway.test.mjs
       - name: Install pinned build and browser dependencies
         run: |
           npm install --prefix dashboard-migration --no-save --package-lock=false --ignore-scripts playwright@1.62.1 leaflet@1.9.4
@@ -36,7 +36,8 @@ jobs:
       - name: Build and audit original dashboards
         run: |
           node dashboard-migration/build.mjs
-          node dashboard-migration/release-audit.mjs
+          node dashboard-migration/verify-public-environment.mjs
+          node dashboard-migration/release-audit.mjs --require-environment
       - name: Test original dashboards and authenticated owner route
         run: |
           node dashboard-migration/browser-smoke.mjs

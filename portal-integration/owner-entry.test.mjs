@@ -38,8 +38,9 @@ test('owner-only broker validates exact child, origin, route and operation; forw
  const e={origin:'https://framycb-008991.github.io',source:f.child,data:d};
  await f.events.message({...e,origin:'https://evil.example'});await f.events.message({...e,source:{}});await f.events.message({...e,data:{...d,operation:'access.decide'}});await f.events.message({...e,data:{...d,operation:'plots.create'}});await f.events.message({...e,data:{...d,operation:'plots.read'}});
  f.child.location.pathname='/another-project/';await f.events.message(e);f.child.location.pathname='/FARM_SYSTEM/owner-dashboard/';f.child.location.hash='#access_token=synthetic';await f.events.message(e);f.child.location.hash='#/en-GB/dashboard/admin';assert.equal(f.calls.length,1);
- await f.events.message(e);assert.equal(f.calls.length,2);assert.equal(f.messages.length,1);
- assert.equal(f.messages[0].d.result.ownerKind,'module_owner');assert.equal(f.messages[0].d.result.previewOnly,true);assert.equal(Object.hasOwn(f.messages[0].d.result,'records'),false);assert.equal(JSON.parse(f.calls[1].body).operation,'dashboard.check');assert.equal(JSON.stringify(f.messages).includes('test-session'),false);
+ assert.equal(f.messages.length,3);assert(f.messages.every(m=>m.d.ok===false&&!Object.hasOwn(m.d,'result')));
+ await f.events.message(e);assert.equal(f.calls.length,2);assert.equal(f.messages.length,4);
+ assert.equal(f.messages[3].d.result.ownerKind,'module_owner');assert.equal(f.messages[3].d.result.previewOnly,true);assert.equal(Object.hasOwn(f.messages[3].d.result,'records'),false);assert.equal(JSON.parse(f.calls[1].body).operation,'dashboard.check');assert.equal(JSON.stringify(f.messages).includes('test-session'),false);
  await f.events.message({...e,data:{module:'TCMS3',version:1,type:'tcms.module.logout'}});assert.equal(f.child.closed,true);assert.equal(f.el('dashboardLaunch').hidden,true);
 });
 test('unverified visitor cannot open dashboard broker',async()=>{const f=fixture();f.el('dashboardLaunch').handlers.click();assert.equal(f.el('dashboardLaunch').hidden,true);assert.equal(f.calls.length,0)});
@@ -49,8 +50,8 @@ test('temporary standalone broker forwards only allowlisted operations, never ac
  const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink',standalone:true});await tick();assert.equal(f.el('dashboardLaunch').textContent,'Open dashboards');assert.equal(f.el('standaloneStatus').hidden,false);f.el('dashboardLaunch').handlers.click();
  const d={module:'TCMS3',version:1,type:'tcms.module.request',operation:'dashboard.snapshot',payload:{},id:'123e4567-e89b-42d3-a456-426614174000'},e={origin:'https://framycb-008991.github.io',source:f.child,data:d};
  await f.events.message({...e,data:{...d,operation:'access.decide'}});assert.equal(f.calls.length,1);
- await f.events.message(e);assert.equal(f.messages[0].d.result.previewOnly,false);
- await f.events.message({...e,data:{...d,operation:'plots.create',payload:{id:'synthetic'}}});assert.equal(f.messages[1].d.result.plot.id,'synthetic');assert.equal(JSON.stringify(f.messages).includes('test-session'),false);
+ assert.equal(f.messages[0].d.ok,false);await f.events.message(e);assert.equal(f.messages[1].d.result.previewOnly,false);
+ await f.events.message({...e,data:{...d,operation:'plots.create',payload:{id:'synthetic'}}});assert.equal(f.messages[2].d.result.plot.id,'synthetic');assert.equal(JSON.stringify(f.messages).includes('test-session'),false);
 });
 test('server expiry closes child and reverts to preview without forwarding records',async()=>{const f=fixture({hash:'#access_token=test&token_type=bearer&type=magiclink',standalone:true,expired:true});await tick();f.el('dashboardLaunch').handlers.click();await f.events.message({origin:'https://framycb-008991.github.io',source:f.child,data:{module:'TCMS3',version:1,type:'tcms.module.request',id:'123e4567-e89b-42d3-a456-426614174000',operation:'dashboard.snapshot',payload:{}}});assert.equal(f.child.closed,true);assert.equal(f.el('dashboardLaunch').textContent,'Open dashboard preview');assert.equal(f.messages[0].d.type,'tcms.module.closed')});
 

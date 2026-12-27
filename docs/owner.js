@@ -110,8 +110,9 @@ window.addEventListener('message',async e=>{
  const d=e.data,w=child,active=token,check=generation;
  if(!active||!w||e.origin!==DASH_URL.origin||e.source!==w||!childValid()||d?.module!=='TCMS3'||d.version!==1)return;
  if(d.type==='tcms.module.logout'){await signOut();return;}
- if(d.type!=='tcms.module.request'||!REQ_ID.test(d.id)||!LIVE_OPS.has(d.operation)||(!modeActive()&&d.operation!=='dashboard.snapshot')||!d.payload||typeof d.payload!=='object'||Array.isArray(d.payload)||busy)return;
+ if(d.type!=='tcms.module.request'||!REQ_ID.test(d.id)||!d.payload||typeof d.payload!=='object'||Array.isArray(d.payload))return;
  const reply=(ok,result)=>{if(child===w&&childValid()&&token===active&&generation===check)w.postMessage({module:'TCMS3',version:1,type:'tcms.module.response',id:d.id,ok,...(ok?{result}:{})},DASH_URL.origin)};
+ if(!LIVE_OPS.has(d.operation)||(!modeActive()&&d.operation!=='dashboard.snapshot')||busy){reply(false);return}
  busy=true;
  try{
   if(trainingChild){
