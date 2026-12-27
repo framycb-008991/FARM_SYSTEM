@@ -18,11 +18,11 @@ function claims(token) {
  try {const p=token.split('.'); if(p.length!==3)return null;
  const encoded=p[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length/4)*4,'=')));}catch{return null;}
 }
-// Forecast uses the owner-approved, rounded Ponto C reference; imagery retains its prior fixed rectangle. Neither accepts client coordinates.
+// Forecast uses the owner-approved, rounded Ponto C reference; imagery uses the fixed coarse perimeter region. Neither accepts client coordinates.
 // Providers see no account identifier, private plot geometry, or authentication token.
 // Respect provider expiry; deduplicate requests within each Edge isolate.
 const weatherReference=Object.freeze({lat:-19.34,lon:34.24,label:'Mecuzi · Ponto C (approximate)'});
-const region=Object.freeze({bounds:[[-19.36,34.04],[-19.32,34.08]]});
+const region=Object.freeze({bounds:[[-19.36,34.21],[-19.30,34.27]]});
 const providerCache=new Map(), providerPending=new Map();
 async function environmentData(operation){
  const hit=providerCache.get(operation);if(hit&&hit.expires>Date.now())return hit.value;
@@ -48,8 +48,8 @@ async function environmentData(operation){
    expires=Math.max(Date.now()+15*60000,Number.isFinite(p)?p:Date.now()+30*60000);
    value={source:'MET Norway',forecast,issuedAt:typeof updated==='string'&&Number.isFinite(Date.parse(updated))?updated:null,fetchedAt:new Date().toISOString(),timezone:'UTC',region:weatherReference.label};
   } else if(operation==='environment.imagery'){
-   // Historical CC BY 4.0 2016 Sentinel-2 layer; fixed 4 km region. No field geometry in the URL.
-   const url='https://tiles.maps.eox.at/map?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=s2cloudless_3857&STYLES=&SRS=EPSG%3A3857&BBOX=3789315.466603,-2197366.275928,3793768.246235,-2192647.198548&WIDTH=1024&HEIGHT=1024&FORMAT=image%2Fjpeg';
+   // Historical CC BY 4.0 2016 Sentinel-2 layer; fixed coarse regional rectangle. No field geometry in the URL.
+   const url='https://tiles.maps.eox.at/map?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=s2cloudless_3857&STYLES=&SRS=EPSG%3A3857&BBOX=3808239.780038,-2197366.275928,3814918.949485,-2190288.093117&WIDTH=1024&HEIGHT=1024&FORMAT=image%2Fjpeg';
    const upstream=await fetch(url,{headers:{'Accept':'image/jpeg','User-Agent':'TCMS3-Farm/1.0 (+https://github.com/framycb-008991/FARM_SYSTEM)'},signal:AbortSignal.timeout(5000),redirect:'error'});
    if(!upstream.ok||!upstream.headers.get('content-type')?.toLowerCase().startsWith('image/jpeg'))throw Error('imagery unavailable');
    const bytes=new Uint8Array(await upstream.arrayBuffer());if(bytes.length<4||bytes.length>1000000||bytes[0]!==255||bytes[1]!==216||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217)throw Error('invalid imagery');
