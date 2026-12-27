@@ -22,10 +22,11 @@ async function limitedJson(request) {
  const reader=request.body.getReader();let size=0;const decoder=new TextDecoder();let raw='';
  try {while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BODY){await reader.cancel();return null;}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();return JSON.parse(raw);}catch{return null;}finally{reader.releaseLock();}
 }
-// Forecast and imagery use one fixed coarse region, never client-supplied coordinates.
+// Forecast uses the owner-approved, rounded Ponto C reference; imagery retains its prior fixed rectangle. Neither accepts client coordinates.
 // Providers see no account identifier, private plot geometry, or authentication token.
 // Respect provider expiry; deduplicate requests within each Edge isolate.
-const region=Object.freeze({lat:-19.34,lon:34.06,bounds:[[-19.36,34.04],[-19.32,34.08]]});
+const weatherReference=Object.freeze({lat:-19.34,lon:34.24,label:'Mecuzi · Ponto C (approximate)'});
+const region=Object.freeze({bounds:[[-19.36,34.04],[-19.32,34.08]]});
 const providerCache=new Map(), providerPending=new Map();
 async function environmentData(operation){
  const hit=providerCache.get(operation);if(hit&&hit.expires>Date.now())return hit.value;
@@ -33,7 +34,7 @@ async function environmentData(operation){
  const work=(async()=>{
   let value,expires;
   if(operation==='environment.forecast'){
-   const upstream=await fetch('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-19.34&lon=34.06',{headers:{'User-Agent':'TCMS3-Farm/1.0 (+https://github.com/framycb-008991/FARM_SYSTEM)','Accept':'application/json'},redirect:'error',signal:AbortSignal.timeout(5000)});
+   const upstream=await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${weatherReference.lat.toFixed(2)}&lon=${weatherReference.lon.toFixed(2)}`,{headers:{'User-Agent':'TCMS3-Farm/1.0 (+https://github.com/framycb-008991/FARM_SYSTEM)','Accept':'application/json'},redirect:'error',signal:AbortSignal.timeout(5000)});
    if(!upstream.ok)throw Error('forecast unavailable');
    const j=await upstream.json(),series=j?.properties?.timeseries;
    if(!Array.isArray(series)||!series.length||series.length>300)throw Error('invalid forecast');
@@ -49,7 +50,7 @@ async function environmentData(operation){
    if(!forecast.length||!forecast.some(d=>d.maxC!==null))throw Error('empty forecast');
    const p=Date.parse(upstream.headers.get('expires')||''),updated=j.properties?.meta?.updated_at;
    expires=Math.max(Date.now()+15*60000,Number.isFinite(p)?p:Date.now()+30*60000);
-   value={source:'MET Norway',forecast,issuedAt:typeof updated==='string'&&Number.isFinite(Date.parse(updated))?updated:null,fetchedAt:new Date().toISOString(),timezone:'UTC',region:'Mecuzi vicinity (approximate)'};
+   value={source:'MET Norway',forecast,issuedAt:typeof updated==='string'&&Number.isFinite(Date.parse(updated))?updated:null,fetchedAt:new Date().toISOString(),timezone:'UTC',region:weatherReference.label};
   } else if(operation==='environment.imagery'){
    // Historical CC BY 4.0 2016 Sentinel-2 layer; fixed 4 km region. No field geometry in the URL.
    const url='https://tiles.maps.eox.at/map?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=s2cloudless_3857&STYLES=&SRS=EPSG%3A3857&BBOX=3789315.466603,-2197366.275928,3793768.246235,-2192647.198548&WIDTH=1024&HEIGHT=1024&FORMAT=image%2Fjpeg';
