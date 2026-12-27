@@ -145,9 +145,9 @@ function forecastBox(box,r){
  dayButtons.forEach((b,i)=>{b.classList.toggle('selected',i===selected);b.setAttribute('aria-pressed',String(i===selected))});tabButtons.forEach(([k,b])=>{b.classList.toggle('active',k===metric);b.setAttribute('aria-pressed',String(k===metric))});forecastChart(chart,days,metric,selected)}
  days.forEach((d,i)=>{const kind=weatherKind(d.symbol),b=E('button',null,'p3-weather-day');b.type='button';b.title=kind[1];const date=new Date(d.date+'T12:00:00Z'),weekday=new Intl.DateTimeFormat(loc(),{weekday:'short',timeZone:'UTC'}).format(date);b.append(E('small',weekday+' '+d.date.slice(5)),E('span',kind[0],'p3-weather-icon '+kind[2]),E('strong',format(d.minC,'°C')+' – '+format(d.maxC,'°C')),E('small',format(d.rainMm,'mm')));b.onclick=()=>{selected=i;paint()};dayButtons.push(b);grid.append(b)});
  for(const [key,label] of [['temp',tr('Temperature','Temperatura','氣溫')],['rain',tr('Rain','Chuva','降雨')],['wind',tr('Wind','Vento','風速')]]){const b=B(label,()=>{metric=key;paint()});tabs.append(b);tabButtons.push([key,b])}
- box.append(grid,summary,tabs,chart);paint();msg(box,tr('Model forecast, not field observations · UTC dates · rain requires a full 24-hour period.','Previsão do modelo, não observações · dias UTC · chuva exige 24 horas.','模式預報，非田間觀測・UTC 日期・降雨需完整 24 小時。'));msg(box,'MET Norway · '+(r.issuedAt||r.fetchedAt||'')+' · CC BY 4.0')
+ box.append(grid,summary,tabs,chart);paint();msg(box,r.source==='Open-Meteo'?tr('Model forecast · Mozambique local dates · estimated daily rainfall.','Previsão do modelo · datas locais de Moçambique · chuva diária estimada.','模式預報・莫三比克當地日期・預估每日降雨。'):tr('Model forecast, not field observations · UTC dates · rain requires a full 24-hour period.','Previsão do modelo, não observações · dias UTC · chuva exige 24 horas.','模式預報，非田間觀測・UTC 日期・降雨需完整 24 小時。'));const source=E('a',r.source||'MET Norway');source.href=r.source==='Open-Meteo'?'https://open-meteo.com/':'https://www.met.no/';source.target='_blank';source.rel='noopener noreferrer';const foot=E('p',null,'p3-message');foot.append(source,document.createTextNode(' · '+(r.issuedAt||r.fetchedAt||'')+' · CC BY 4.0'));box.append(foot)
 }
-function validForecast(r){return r?.source==='MET Norway'&&Array.isArray(r.forecast)&&r.forecast.length>0&&r.forecast.length<=6&&r.forecast.every(d=>dateValid(d.date)&&['minC','maxC','rainMm','maxWindMs'].every(k=>d[k]===null||typeof d[k]==='number'&&Number.isFinite(d[k])))}
+function validForecast(r){return ['MET Norway','Open-Meteo'].includes(r?.source)&&Array.isArray(r.forecast)&&r.forecast.length>0&&r.forecast.length<=6&&r.forecast.every(d=>dateValid(d.date)&&['minC','maxC','rainMm','maxWindMs'].every(k=>d[k]===null||typeof d[k]==='number'&&Number.isFinite(d[k])))}
 function environmentPane(){const root=panes.environment,s=S();FarmMap.destroyReadOnly?.('p3EnvironmentMap');root.replaceChildren();
  const grid=E('div',null,'p3-environment-grid'),mapBox=card(tr('Satellite & farm map','Satélite e mapa da machamba','衛星與農場地圖')),weather=card(tr('Ponto C · Weather forecast','Ponto C · Previsão meteorológica','C 區・天氣預報')),map=E('div',null,'v2-map p3-map');map.id='p3EnvironmentMap';mapBox.append(map);
  msg(mapBox,tr('Orange dashed outline: protected farm perimeter. Satellite imagery is historical, not real-time.','Contorno laranja tracejado: perímetro protegido. Imagem histórica, não em tempo real.','橙色虛線：受保護的農場邊界。衛星為歷史影像，非即時。'));
@@ -157,9 +157,19 @@ function environmentPane(){const root=panes.environment,s=S();FarmMap.destroyRea
  const status=E('p',tr('Loading regional weather…','A carregar previsão regional…','載入區域天氣預報…'),'p3-message');status.setAttribute('role','status');
  const refresh=B(tr('Refresh forecast','Actualizar previsão','更新預報'),async()=>{if(refresh.disabled||!stillHere())return;await loadForecast()},true);refresh.disabled=true;
  function draw(){forecastBox(weather,forecast);weather.append(status,refresh)}
- async function loadForecast(){refresh.disabled=true;status.textContent=tr('Loading regional weather…','A carregar previsão regional…','載入區域天氣預報…');try{const r=await request('environment.forecast');if(!validForecast(r))throw Error('invalid forecast');if(stillHere()){forecast=r;status.textContent='';draw()}}catch{if(stillHere())status.textContent=tr('Forecast unavailable · refresh to retry.','Previsão indisponível · actualize para tentar novamente.','預報無法載入・請更新重試。')}finally{if(stillHere())refresh.disabled=false}}
+ let mapReady=Promise.resolve();
+ async function loadForecast(){refresh.disabled=true;status.textContent=tr('Loading regional weather…','A carregar previsão regional…','載入區域天氣預報…');
+  try{
+   let r;
+   try{r=await window.TCMSPublicEnvironment.forecast(s)}catch{
+    if(!stillHere())return;status.textContent=tr('Public feed unavailable · trying MET Norway…','Fonte pública indisponível · a tentar MET Norway…','公開來源無法載入・嘗試 MET Norway…');
+    await mapReady;if(!stillHere())return;r=await request('environment.forecast')
+   }
+   if(!validForecast(r))throw Error('invalid forecast');if(stillHere()){forecast=r;status.textContent='';draw()}
+  }catch{if(stillHere())status.textContent=tr('Forecast unavailable · refresh to retry.','Previsão indisponível · actualize para tentar novamente.','預報無法載入・請更新重試。')}finally{if(stillHere())refresh.disabled=false}}
  draw();
- later(async()=>{if(!stillHere())return;await FarmMap.initEnvironment?.(map.id,['top_management','production_manager','farm_technician'].includes(s.role));if(!stillHere())return;await FarmMap.loadSatellite?.(map.id);if(!stillHere())return;await loadForecast()},'environment');
+ later(()=>{if(!stillHere())return;mapReady=(async()=>{await FarmMap.initEnvironment?.(map.id,['top_management','production_manager','farm_technician'].includes(s.role));if(stillHere())await FarmMap.loadSatellite?.(map.id)})();void loadForecast()},'environment');
+
 }
 function active(){const k=AppState.currentTab?.replace('p3_','');if(k==='tasks')renderTasks();else if(k==='executive')renderExecutive();else if(k==='environment')environmentPane()}
 const oldTab=switchTab;switchTab=tab=>{const s=S();if(s!==activeSession)reset(s);if(tab!=='p3_environment')FarmMap.destroyReadOnly?.('p3EnvironmentMap');clearTimeout(timer);mount();oldTab(tab);if(tab.startsWith('p3_'))active()};
