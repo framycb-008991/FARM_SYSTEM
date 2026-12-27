@@ -33,7 +33,7 @@ const authStart=html.indexOf('<div class="auth-modal-backdrop" id="authModalBack
 if(authStart<0||authEnd<0)throw Error('Authentication region changed');
 html=html.slice(0,authStart)+'<div class="auth-modal-backdrop open" id="authModalBackdrop"><div class="auth-modal-card"><div class="auth-header"><img class="auth-header-logo" src="images/tzu-chi-logo.png" alt="Tzu Chi"><h3 class="auth-title" id="authStepTitle">Secure TCMS access</h3><p class="auth-subtitle" id="securePortalText">Central sign-in required.</p></div><div class="form-group"><a class="btn btn-primary" id="securePortalLink" href="https://fernandocossa-bot.github.io/tcms-portal/home.html">Continue to TCMS Portal</a><button id="secureRetry" class="btn btn-secondary" type="button">Retry</button><select id="lockedLanguage" aria-label="Language"><option value="en-GB">English</option><option value="pt-MZ">Português</option><option value="zh-TW">繁體中文</option></select></div></div></div>\n'+html.slice(authEnd);
 html=html.replace('<main class="app-main-content">','<main class="app-main-content"><div class="migration-banner" id="migrationBanner">Verified records</div><label id="ownerRoleWrap" hidden><span id="ownerRoleLabel">Module administrator view</span><select class="form-control" id="ownerRoleSelect"></select></label><button id="refreshRecords" type="button" class="btn btn-secondary btn-sm" style="margin:0 0 1rem" hidden>Refresh verified records</button>');
-html=html.replace(/<script src="js\/(data|api|copilot|map)\.js"><\/script>/g,'').replace('<script src="js/app.js"></script>','<script src="js/unit-schema.js"></script><script src="js/read-api.js"></script><script src="js/environment-public.js"></script><script src="js/gis-map.js"></script><script src="js/app.js"></script><script src="js/dashboard-ui.js"></script>');
+html=html.replace(/<script src="js\/(data|api|copilot|map)\.js"><\/script>/g,'').replace('<script src="js/app.js"></script>','<script src="js/unit-schema.js"></script><script src="js/read-api.js"></script><script src="js/environment-release.js"></script><script src="js/environment-public.js"></script><script src="js/gis-map.js"></script><script src="js/app.js"></script><script src="js/dashboard-ui.js"></script>');
 // Leaflet is bundled locally, with the exact baseline version and hashes.
 const leaflet=path.join(here,'node_modules','leaflet','dist');
 if(!fs.existsSync(path.join(leaflet,'leaflet.js')))throw Error('Install pinned leaflet@1.9.4 before build');
@@ -77,6 +77,7 @@ for(const p of ['read-api.js','environment-public.js','dashboard-ui.js','gis-map
 fs.copyFileSync(path.join(legacy,'js','geo.js'),path.join(out,'js','geo.js'));
 for(const p of ['tzu-chi-logo.png','cashew-leaf-thumb.png','cashew-leaf-main.png','cashews-thumb.png','cashews-main.png','icon-search-circle.png'])fs.copyFileSync(path.join(legacy,'images',p),path.join(out,'images',p));
 for(const p of ['farm-aerial.jpg','field-observation.jpg','crop-landscape.jpg'])fs.copyFileSync(path.join(here,'design-assets',p),path.join(out,'images',p));
+write('js/environment-release.js','window.TCMSReleaseForecast=null;');
 // Version local CSS and JS by content so a new HTML shell never uses a stale cached stylesheet.
 let generated=fs.readFileSync(path.join(out,'index.html'),'utf8');
 generated=generated.replace(/(href|src)="((?:css|js)\/[a-z0-9_.-]+\.(?:css|js))"/gi,(_,attr,file)=>{
