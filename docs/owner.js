@@ -133,7 +133,7 @@ window.addEventListener('message',async e=>{
   }
   if(modeActive()){
    const body=JSON.stringify({operation:d.operation,payload:d.payload});if(body.length>256*1024){reply(false);return;}
-   const r=await fetch(BASE+'/functions/v1/tcms-farm-owner',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(19000)});
+   const r=await fetch(BASE+'/functions/v1/'+(d.operation==='access.inbox'?'tcms-farm-access-inbox':'tcms-farm-owner'),{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+active,'Content-Type':'application/json'},body,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(19000)});
    const v=await r.json();if(child!==w||token!==active||generation!==check)return;
    if(r.status===401){await signOut('sessionEnded');return;}
    if(v.error==='TEMPORARY_MODE_EXPIRED'||!modeActive()){modeEnded();return;}

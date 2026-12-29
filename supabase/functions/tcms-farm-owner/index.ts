@@ -7,7 +7,7 @@ const ISSUER=BASE+'/auth/v1';
 const ROLES=['top_management','farm_technician','production_manager','administrator','admin_manager','finance_compliance_lead','operations_support_lead','hr_facility_lead','driver','warehouse_assistant','cook','cleaning_assistant','farm_coordinator','production_point_supervisor','facilities_supervisor','maintenance_technician','system_auditor'];
 // The existing owner hash is pinned; a server-only control closes independent access at cutover.
 const STANDALONE_OWNER_HASH='b2d5f07025453b30440305c4113d0fcaeeb42c60ce2b6e8a19565dac7516655e';
-const STANDALONE_OPS=new Set(['access.inbox','dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save','staff.directory.read','staff.directory.create','tasks.read','tasks.create','tasks.transition','executive.summary','environment.forecast','environment.imagery']);
+const STANDALONE_OPS=new Set(['dashboard.snapshot','points.read','plots.read','plots.create','plots.update','dashboard.record.submit','dashboard.record.review','role.profile.read','role.profile.save','staff.directory.read','staff.directory.create','tasks.read','tasks.create','tasks.transition','executive.summary','environment.forecast','environment.imagery']);
 const ERROR_STATUS={ACCESS_DENIED:403,ACCESS_PENDING:403,GLOBAL_LOCKED:403,VALIDATION_ERROR:400,CONFLICT:409,NOT_FOUND:404};
 async function standaloneAllowed(actor){
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(actor));
@@ -82,7 +82,7 @@ Deno.serve(async req=>{
   const keys=Object.keys(body),payload=body.payload;
   if(keys.length!==0&&!(keys.length===1&&body.operation==='dashboard.check')&&!(keys.length===2&&STANDALONE_OPS.has(body.operation)&&Object.hasOwn(body,'payload')&&payload&&typeof payload==='object'&&!Array.isArray(payload)))return respond({error:'VALIDATION_ERROR'},400);
   if(body.operation==='dashboard.snapshot'&&(Object.keys(payload).some(k=>k!=='role')||(payload.role!==undefined&&!ROLES.includes(payload.role))))return respond({error:'VALIDATION_ERROR'},400);
-  if(['points.read','plots.read','access.inbox'].includes(body.operation)&&Object.keys(payload).length)return respond({error:'VALIDATION_ERROR'},400);
+  if(['points.read','plots.read'].includes(body.operation)&&Object.keys(payload).length)return respond({error:'VALIDATION_ERROR'},400);
  }catch{return respond({error:'VALIDATION_ERROR'},400);}
  try{
   // Untrusted decoded claims above are not authority; Auth verifies the signed token here.
@@ -109,17 +109,6 @@ Deno.serve(async req=>{
    const roles=data?.roles;
    if(data?.module!=='TCMS3'||data.ownerKind!=='module_owner'||data.userId!==u.id||data.role!=='administrator'||!Array.isArray(roles)||![12,ROLES.length].includes(roles.length)||new Set(roles).size!==roles.length||!ROLES.slice(0,roles.length).every(x=>roles.includes(x)))return respond({error:'ACCESS_DENIED'},403);
    return respond({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:roles.length,...status},200);
-  }
-  if(body.operation==='access.inbox'){
-   // The separate query verifies the current local owner session and its approved central owner alias.
-   // It returns pending requests only; no access decision is possible through the independent credential.
-   if(!active)return respond({error:'TEMPORARY_MODE_EXPIRED'},403);
-   const r=await fetch(BASE+'/rest/v1/rpc/tcms3_owner_access_inbox',{method:'POST',headers:{apikey:key,authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({p_actor:u.id,p_session:c.session_id}),cache:'no-store',signal:AbortSignal.timeout(7000),redirect:'error'});
-   if(!r.ok)return respond({error:'SERVICE_UNAVAILABLE'},503);
-   const result=await r.json();
-   if(result?.error)return respond({error:'ACCESS_DENIED'},403);
-   if(!Array.isArray(result?.rows)||!Number.isSafeInteger(result.pendingCount)||result.pendingCount<result.rows.length||result.rows.length>100||typeof result.hasMore!=='boolean')return respond({error:'SERVICE_UNAVAILABLE'},503);
-   return respond({result,standaloneExpiresAt:status.standaloneExpiresAt,standaloneMode:status.standaloneMode},200);
   }
   if(STANDALONE_OPS.has(body.operation)){
    // The only exception to the unavailable central lock is this specifically approved owner

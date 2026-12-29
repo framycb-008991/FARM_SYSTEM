@@ -40,7 +40,7 @@ try{
    if(r.request().method()==='OPTIONS')return send({});
    if(u.pathname==='/auth/v1/token'){signedIn=true;return send({access_token:'synthetic-owner-session'})}
    if(u.pathname==='/auth/v1/logout'){signedIn=false;return send({})}
-   if(u.pathname!='/functions/v1/tcms-farm-owner')return send({},404);
+   if(!['/functions/v1/tcms-farm-owner','/functions/v1/tcms-farm-access-inbox'].includes(u.pathname))return send({},404);
    if(!signedIn||r.request().headers().authorization!=='Bearer synthetic-owner-session')return send({error:'UNAUTHENTICATED'},401);
    const b=r.request().postDataJSON();calls.push(b);
    if(!b.operation)return send({module:'TCMS3',ownerKind:'module_owner',verified:true,...mode});
@@ -50,7 +50,7 @@ try{
    if(b.operation==='executive.summary')return send({result:{module:'TCMS3',from:b.payload.from,to:b.payload.to,production:{approvedHarvestKg:15,approvedHarvestReports:1},finance:{plannedMzn:1000,recordedActualMzn:500,paidMzn:100,paidCount:1,pendingProcurement:0},operations:{inventoryItems:1,belowThreshold:0},services:{mealsServed:null,maintenanceOpen:0},tasks:{scheduled:0,inProgress:0,submitted:1,completed:0,overdue:0}}});
    if(b.operation==='environment.forecast')return send({error:'SIMULATED_OLD_BROKER'},503);
    if(b.operation==='environment.imagery')return send({error:'SIMULATED_OLD_BROKER'},503);
-   if(b.operation==='access.inbox')return send({result:{pendingCount:1,hasMore:false,rows:[{user_id:'123e4567-e89b-42d3-a456-426614174099',state:'pending',version:1,requestedAt:'2026-12-29T00:00:00Z'}]}});
+   if(b.operation==='access.inbox'){assert.equal(u.pathname,'/functions/v1/tcms-farm-access-inbox');return send({result:{pendingCount:1,hasMore:false,rows:[{user_id:'123e4567-e89b-42d3-a456-426614174099',state:'pending',version:1,requestedAt:'2026-12-29T00:00:00Z'}]}})}
    if(b.operation==='staff.directory.create')return send({result:{employee:{...b.payload,employeeNumber:'TZ-FARM-000001',status:'pending_portal'}}});
    if(b.operation==='staff.directory.read')return send({result:{employees:[],offset:b.payload.offset}});
    if(b.operation==='dashboard.check')return send({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:roles.length,...mode});
