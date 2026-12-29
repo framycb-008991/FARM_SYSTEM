@@ -92,3 +92,5 @@ test('facilities may assign only a verified technician; closure must return auth
 });
 
 test('workspace adapter pins role to current verified session and rejects unsupported operations',async()=>{const f=fixture();const p=f.window.TCMSDashboard.snapshot();f.reply(record);await p;const q=f.window.TCMSDashboard.workspaceRequest('tasks.read',{role:'administrator',offset:0});assert.equal(f.sent.at(-1).d.payload.role,'farm_technician');f.reply({tasks:[],targetRoles:[],points:[],assignees:[]});assert.equal((await q).tasks.length,0);await assert.rejects(f.window.TCMSDashboard.workspaceRequest('tasks.delete',{}))});
+
+test('central owner writes are enabled only by a verified server opt-in',async()=>{const f=fixture();let p=f.window.TCMSDashboard.snapshot();f.reply({...record,ownerKind:'module_owner',roles:['farm_technician','administrator'],ownerOperationalWrites:true});await p;assert.equal(f.window.TCMSDashboard.session.ownerOperationalWrites,true);p=f.window.TCMSDashboard.snapshot();f.reply({...record,ownerKind:'module_owner',roles:['farm_technician','administrator']});await p;assert.equal(f.window.TCMSDashboard.session.ownerOperationalWrites,false);});
