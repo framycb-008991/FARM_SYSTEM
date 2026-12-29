@@ -29,3 +29,30 @@ test('central task requests use verified identity and service-only workspace RPC
 test('central forecast denied before sending any data to external provider if authorization fails',async()=>{calls=[];identity=session;rpcResult={error:'ACCESS_DENIED'};const r=await handler(req({operation:'environment.forecast',payload:{role:'driver'}}));assert.equal(r.status,403);assert.equal(calls.length,2);assert.equal(JSON.parse(calls[1].options.body).p_operation,'environment.authorize');rpcResult={state:'approved'}});
 
 test('authorized central forecast uses the fixed rounded Ponto C reference without any credentials',async()=>{const originalFetch=globalThis.fetch;calls=[];identity=session;rpcResult={allowed:true};const time='2026-12-27T00:00:00Z';globalThis.fetch=async(url,options)=>{if(url.startsWith('https://api.met.no/')){calls.push({url,options});return Response.json({properties:{meta:{updated_at:time},timeseries:[{time,data:{instant:{details:{air_temperature:25,wind_speed:2}},next_6_hours:{summary:{symbol_code:'fair_day'},details:{precipitation_amount:0}}}}]}})}return originalFetch(url,options)};try{const r=await handler(req({operation:'environment.forecast',payload:{role:'production_manager',lat:80,lon:80}}));assert.equal(r.status,200);const data=(await r.json()).result;assert.equal(data.region,'Mecuzi · Ponto C (approximate)');assert.equal(data.forecast[0].maxC,25);const provider=calls.filter(c=>c.url.startsWith('https://api.met.no/'));assert.equal(provider.length,1);assert.equal(provider[0].url,'https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-19.34&lon=34.24');assert.equal(provider[0].options.headers.authorization,undefined);assert.equal(provider[0].options.headers.apikey,undefined)}finally{globalThis.fetch=originalFetch;rpcResult={state:'approved'}}});
+
+test('verified assignment inbox stages Portal targets before the owner queue, never browser targets',async()=>{
+ const oldFetch=globalThis.fetch,oldIssuer=env.TCMS_PORTAL_ISSUER,oldIdentity=identity;
+ const central='https://yvrrfedbaugqfgrvnmar.supabase.co/auth/v1',inbox='https://yvrrfedbaugqfgrvnmar.supabase.co/functions/v1/farm-assignment-inbox',target='123e4567-e89b-42d3-a456-426614174099';
+ env.TCMS_PORTAL_ISSUER=central;identity={...session,issuer:central};calls=[];
+ globalThis.fetch=async(url,options)=>{calls.push({url,options});if(url===env.TCMS_PORTAL_CONTEXT_URL)return Response.json(identity);if(url===inbox)return Response.json({rows:[{user_id:target,name:'Synthetic'}, {user_id:target}]});if(url.endsWith('/tcms3_stage_assignments'))return Response.json(1);return Response.json([{user_id:target,state:'pending',version:1}]);};
+ try{
+  for(const payload of [{includeExisting:true},{}]){
+   calls=[];const resp=await handler(req({operation:'access.review',payload}));
+   assert.equal(resp.status,200);assert.equal((await resp.json()).result[0].state,'pending');
+   assert.equal(calls.length,4);assert.equal(calls[1].url,inbox);assert.equal(calls[1].options.headers.authorization,'Bearer central-token');
+   assert(calls[2].url.endsWith('/tcms3_stage_assignments'));assert.deepEqual(JSON.parse(calls[2].options.body),{p_actor:actor,p_issuer:central,p_targets:[target,target]});
+   assert.equal(calls[2].options.headers.authorization,'Bearer test-server-only');assert(calls[3].url.endsWith('/tcms3_dispatch'));
+  }
+  calls=[];await handler(req({operation:'access.status'}));assert.equal(calls.length,2);
+  calls=[];await handler(req({operation:'access.review',payload:{includeExisting:true,targets:['forged']}}));assert.equal(calls.length,2);
+  calls=[];identity={...identity,globalLocked:true};await handler(req({operation:'access.review',payload:{includeExisting:true}}));assert.equal(calls.length,2);assert.equal(JSON.parse(calls[1].options.body).p_global_locked,true);
+ }finally{globalThis.fetch=oldFetch;env.TCMS_PORTAL_ISSUER=oldIssuer;identity=oldIdentity;}
+});
+test('unavailable, denied or malformed assignment feed preserves existing review and never stages unverified IDs',async()=>{
+ const oldFetch=globalThis.fetch,oldIssuer=env.TCMS_PORTAL_ISSUER,oldIdentity=identity,central='https://yvrrfedbaugqfgrvnmar.supabase.co/auth/v1';
+ env.TCMS_PORTAL_ISSUER=central;identity={...session,issuer:central};
+ try{for(const response of [()=>Response.json({}, {status:403}),()=>Response.json({rows:[{user_id:'forged'}]}),()=>Response.json({rows:[null]}),()=>{throw Error('down')}]){
+  calls=[];globalThis.fetch=async(url,options)=>{calls.push({url,options});if(url===env.TCMS_PORTAL_CONTEXT_URL)return Response.json(identity);if(url.endsWith('/farm-assignment-inbox'))return response();return Response.json([{user_id:actor,state:'pending',version:1}]);};
+  const r=await handler(req({operation:'access.review',payload:{includeExisting:true}}));assert.equal(r.status,200);assert.equal((await r.json()).result.length,1);assert(!calls.some(x=>x.url.endsWith('/tcms3_stage_assignments')));
+ }}finally{globalThis.fetch=oldFetch;env.TCMS_PORTAL_ISSUER=oldIssuer;identity=oldIdentity;}
+});

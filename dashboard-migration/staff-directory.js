@@ -99,6 +99,7 @@ function render(){
   for(const r of result.rows){const row=node('tr');for(const v of [r.userId,tr('Pending','Pendente','待審核'),r.requestedAt?new Date(r.requestedAt).toLocaleString(currentLocale):'—',String(r.version)])row.append(node('td',v));body.append(row)}
   table.append(body);wrap.append(table);card.append(wrap);
  }else if(result&&!failed&&!loading&&!result.rows.length)card.append(node('p',tr('No pending requests.','Sem pedidos pendentes.','沒有待審核申請。'),'text-muted'));
+ if(TCMSDashboard.ownerMode)card.append(node('p',tr('New Portal assignments are synchronized when the protected owner reviews the central Portal queue. Open Review & assign in Portal, then refresh here. Employees do not need to sign in.','As novas atribuições são sincronizadas quando o titular revê a fila central do Portal. Abra Rever e atribuir no Portal e actualize aqui. Os colaboradores não precisam de iniciar sessão.','受保護的管理員查看中央入口佇列時會同步新指派。請開啟入口審核，再重新整理此處；員工不需登入。'),'text-muted'));
  card.append(node('p',tr('Names, approval, rejection, roles and production points are managed in the secure Portal permissions panel. The Farm inbox reflects those same requests.','Nomes, aprovação, rejeição, funções e pontos são geridos no painel seguro do Portal. Esta fila reflecte os mesmos pedidos.','姓名、核准、拒絕、角色及生產據點均在安全入口權限頁面管理；此農場佇列顯示相同申請。'),'text-muted'));
  pane.append(card);
 }
