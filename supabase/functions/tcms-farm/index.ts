@@ -104,6 +104,23 @@ Deno.serve(async request=>{
   if(actor.active===false)return fail('ACCOUNT_DISABLED',403);
   if(actor.passwordChangeRequired===true)return fail('PASSWORD_CHANGE_REQUIRED',403);
   if(actor.active!==true||actor.passwordChangeRequired!==false||typeof actor.globalLocked!=='boolean')return fail('SERVICE_UNAVAILABLE',503);
+  if(actor.farmReadOnly===true||actor.topManagement===true){
+   if(actor.globalLocked)return fail('GLOBAL_LOCKED',403);
+   const invoke=async(name,args)=>{
+    const response=await fetch(farmUrl+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:farmKey,authorization:'Bearer '+farmKey,'Content-Type':'application/json'},body:JSON.stringify(args),redirect:'error',signal:AbortSignal.timeout(5000)});
+    if(!response.ok)throw Error('Farm unavailable');
+    return response.json();
+   };
+   const ids={p_issuer:actor.issuer,p_actor:actor.userId};
+   const membership=await invoke('tcms3_dispatch',{...ids,p_global_locked:false,p_operation:'access.status',p_payload:{},p_correlation:correlationId});
+   if(membership?.module!=='TCMS3'||!['approved','none','pending'].includes(membership.state))return fail('ACCESS_DENIED',403);
+   if(membership.ownerKind!=='module_owner'||membership.state!=='approved'){
+    if(!['access.status','points.read','dashboard.snapshot'].includes(body.operation)||Object.keys(payload).some(k=>k!=='role')||('role' in payload&&payload.role!=='top_management'))return fail('ACCESS_DENIED',403);
+    const view=await invoke('tcms3_viewer',{...ids,p_operation:body.operation,p_payload:payload});
+    if(!view||view.error)return fail('ACCESS_DENIED',403);
+    return reply({result:view});
+   }
+  }
   // A narrowly allowlisted RPC is the only caller of private business functions.
   const result=await fetch(farmUrl+'/rest/v1/rpc/'+((body.operation.startsWith('tasks.')||body.operation.startsWith('executive.')||body.operation.startsWith('environment.'))?'tcms3_workspaces':body.operation.startsWith('staff.directory.')?'tcms3_staff_registry':body.operation.startsWith('role.profile.')?'tcms3_role_profiles':'tcms3_dispatch'),{method:'POST',headers:{apikey:farmKey,authorization:'Bearer '+farmKey,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:actor.issuer,p_actor:actor.userId,p_global_locked:actor.globalLocked,p_operation:body.operation.startsWith('environment.')?'environment.authorize':body.operation,p_payload:payload,p_correlation:correlationId}),signal:AbortSignal.timeout(7000),redirect:'error'});
   if(!result.ok)return fail('SERVICE_UNAVAILABLE',503);

@@ -29,3 +29,20 @@ test('central task requests use verified identity and service-only workspace RPC
 test('central forecast denied before sending any data to external provider if authorization fails',async()=>{calls=[];identity=session;rpcResult={error:'ACCESS_DENIED'};const r=await handler(req({operation:'environment.forecast',payload:{role:'driver'}}));assert.equal(r.status,403);assert.equal(calls.length,2);assert.equal(JSON.parse(calls[1].options.body).p_operation,'environment.authorize');rpcResult={state:'approved'}});
 
 test('authorized central forecast uses the fixed rounded Ponto C reference without any credentials',async()=>{const originalFetch=globalThis.fetch;calls=[];identity=session;rpcResult={allowed:true};const time='2026-12-27T00:00:00Z';globalThis.fetch=async(url,options)=>{if(url.startsWith('https://api.met.no/')){calls.push({url,options});return Response.json({properties:{meta:{updated_at:time},timeseries:[{time,data:{instant:{details:{air_temperature:25,wind_speed:2}},next_6_hours:{summary:{symbol_code:'fair_day'},details:{precipitation_amount:0}}}}]}})}return originalFetch(url,options)};try{const r=await handler(req({operation:'environment.forecast',payload:{role:'production_manager',lat:80,lon:80}}));assert.equal(r.status,200);const data=(await r.json()).result;assert.equal(data.region,'Mecuzi · Ponto C (approximate)');assert.equal(data.forecast[0].maxC,25);const provider=calls.filter(c=>c.url.startsWith('https://api.met.no/'));assert.equal(provider.length,1);assert.equal(provider[0].url,'https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-19.34&lon=34.24');assert.equal(provider[0].options.headers.authorization,undefined);assert.equal(provider[0].options.headers.apikey,undefined)}finally{globalThis.fetch=originalFetch;rpcResult={state:'approved'}}});
+test('central viewer reads only, pending retained, explicit denial wins and Farm owner keeps original route',async()=>{
+ try{
+ for(const flag of ['topManagement','farmReadOnly']){
+ identity={...session,[flag]:true};rpcResult={module:'TCMS3',state:'pending'};
+ for(const operation of ['access.status','points.read','dashboard.snapshot']){
+ calls=[];assert.equal((await handler(req({operation}))).status,200);assert(calls.at(-1).url.endsWith('/tcms3_viewer'));
+ }
+ for(const operation of ['plots.create','access.decide','tasks.create','dashboard.record.submit','access.review','staff.directory.read']){
+ calls=[];assert.equal((await handler(req({operation}))).status,403);assert.equal(calls.length,2);
+ }
+ assert.equal((await handler(req({operation:'dashboard.snapshot',payload:{role:'administrator'}}))).status,403);
+ rpcResult={module:'TCMS3',state:'revoked'};assert.equal((await handler(req({operation:'access.status'}))).status,403);
+ rpcResult={module:'TCMS3',state:'approved',ownerKind:'module_owner'};calls=[];
+ assert.equal((await handler(req({operation:'access.review'}))).status,200);assert(calls.at(-1).url.endsWith('/tcms3_dispatch'));
+ }
+ }finally{identity=session}
+});
