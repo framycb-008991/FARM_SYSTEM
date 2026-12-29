@@ -94,3 +94,23 @@ test('facilities may assign only a verified technician; closure must return auth
 test('workspace adapter pins role to current verified session and rejects unsupported operations',async()=>{const f=fixture();const p=f.window.TCMSDashboard.snapshot();f.reply(record);await p;const q=f.window.TCMSDashboard.workspaceRequest('tasks.read',{role:'administrator',offset:0});assert.equal(f.sent.at(-1).d.payload.role,'farm_technician');f.reply({tasks:[],targetRoles:[],points:[],assignees:[]});assert.equal((await q).tasks.length,0);await assert.rejects(f.window.TCMSDashboard.workspaceRequest('tasks.delete',{}))});
 
 test('central owner writes are enabled only by a verified server opt-in',async()=>{const f=fixture();let p=f.window.TCMSDashboard.snapshot();f.reply({...record,ownerKind:'module_owner',roles:['farm_technician','administrator'],ownerOperationalWrites:true});await p;assert.equal(f.window.TCMSDashboard.session.ownerOperationalWrites,true);p=f.window.TCMSDashboard.snapshot();f.reply({...record,ownerKind:'module_owner',roles:['farm_technician','administrator']});await p;assert.equal(f.window.TCMSDashboard.session.ownerOperationalWrites,false);});
+
+test('access inbox is role-bound, passes no identity and accepts only pending verified rows',async()=>{
+ const f=fixture(),worker='123e4567-e89b-42d3-a456-426614174099';
+ await assert.rejects(f.window.TCMSDashboard.accessInbox());
+ const s=f.window.TCMSDashboard.snapshot();f.reply({...record,role:'administrator',roles:['administrator']});await s;
+ let q=f.window.TCMSDashboard.accessInbox();assert.equal(f.sent.at(-1).d.operation,'access.review');assert.equal(JSON.stringify(f.sent.at(-1).d.payload),'{}');
+ f.reply([{user_id:worker,state:'pending',version:1,unknown:'secret'}]);
+ const r=await q;assert.equal(r.pendingCount,1);assert.equal(r.rows[0].userId,worker);assert.equal(r.rows[0].unknown,undefined);
+ q=f.window.TCMSDashboard.accessInbox();f.reply([{user_id:worker,state:'approved',version:1}]);await assert.rejects(q);
+ q=f.window.TCMSDashboard.accessInbox();f.close();await assert.rejects(q);
+ const other=fixture();const a=other.window.TCMSDashboard.snapshot();other.reply(record);await a;await assert.rejects(other.window.TCMSDashboard.accessInbox());
+});
+test('independent owner inbox uses the read-only mirror and rejects training',async()=>{
+ const f=fixture(true,true),expires=new Date(Date.now()+3600000).toISOString();
+ const owner={...record,role:'administrator',roles:['administrator'],ownerKind:'module_owner',ownerOperationalWrites:true,standaloneMode:'until_portal_integration',standaloneExpiresAt:expires,previewOnly:false};
+ const s=f.window.TCMSDashboard.snapshot();f.reply(owner,{origin:'https://framycb-008991.github.io'});await s;
+ const q=f.window.TCMSDashboard.accessInbox();assert.equal(f.sent.at(-1).d.operation,'access.inbox');
+ f.reply({rows:[],pendingCount:0,hasMore:false},{origin:'https://framycb-008991.github.io'});assert.equal((await q).pendingCount,0);
+ const t=f.window.TCMSDashboard.snapshot();f.reply({...owner,training:true},{origin:'https://framycb-008991.github.io'});await t;await assert.rejects(f.window.TCMSDashboard.accessInbox());
+});

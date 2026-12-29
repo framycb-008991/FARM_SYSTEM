@@ -20,7 +20,16 @@ begin
  j:=public.tcms3_dispatch(portal_i,worker,false,'dashboard.snapshot','{}',corr);if j->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'Unassigned user bypass';end if;
  j:=public.tcms3_dispatch(portal_i,worker,false,'access.request','{}',corr);if j->>'state' is distinct from 'pending' then raise exception 'Request';end if;
  j:=public.tcms3_dispatch(portal_i,portal_id,false,'access.review','{}',corr);if not exists(select 1 from jsonb_array_elements(j) q where q->>'user_id'=worker::text) then raise exception 'Pending request not shown';end if;
+ j:=public.tcms3_owner_access_inbox(local_id,sid);
+ if (j->>'pendingCount')::integer<>1 or j->'rows'->0->>'user_id'<>worker::text or j->'rows'->0->>'state'<>'pending' then raise exception 'Independent mirror missing pending worker: %',j;end if;
+ if public.tcms3_owner_access_inbox(local_id,gen_random_uuid())->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'Invalid session allowed';end if;
+ if public.tcms3_owner_access_inbox(worker,sid)->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'Unbound user allowed';end if;
+ if has_function_privilege('anon','public.tcms3_owner_access_inbox(uuid,uuid)','EXECUTE') or has_function_privilege('authenticated','public.tcms3_owner_access_inbox(uuid,uuid)','EXECUTE') or not has_function_privilege('service_role','public.tcms3_owner_access_inbox(uuid,uuid)','EXECUTE') then raise exception 'Inbox RPC privilege';end if;
+ update farm_private.owner_independent_control set enabled=false where singleton;
+ if public.tcms3_owner_access_inbox(local_id,sid)->>'error' is distinct from 'ACCESS_DENIED' then raise exception 'Disabled independent control bypassed';end if;
+ update farm_private.owner_independent_control set enabled=true where singleton;
  j:=public.tcms3_dispatch(portal_i,portal_id,false,'access.decide',jsonb_build_object('userId',worker,'version',1,'state','approved','role','farm_technician','productionPointIds',jsonb_build_array(pa),'reason','Synthetic test'),corr);if j->>'state' is distinct from 'approved' then raise exception 'Approve: %',j;end if;
+ j:=public.tcms3_owner_access_inbox(local_id,sid);if (j->>'pendingCount')::integer<>0 or jsonb_array_length(j->'rows')<>0 then raise exception 'Decision not reflected: %',j;end if;
  j:=public.tcms3_dispatch(portal_i,worker,false,'dashboard.snapshot','{}',corr);if j->>'role' is distinct from 'farm_technician' then raise exception 'Role assignment: %',j;end if;
  j:=public.tcms3_dispatch(portal_i,worker,false,'points.read','{}',corr);if jsonb_array_length(j)<>1 or j->0->>'code'<>'A' then raise exception 'Point scope: %',j;end if;
  j:=public.tcms3_dispatch(portal_i,portal_id,false,'access.decide',jsonb_build_object('userId',worker,'version',2,'state','approved','role','maintenance_technician','productionPointIds',jsonb_build_array(pb),'reason','Synthetic reassignment'),corr);if j->>'state' is distinct from 'approved' then raise exception 'Change role: %',j;end if;

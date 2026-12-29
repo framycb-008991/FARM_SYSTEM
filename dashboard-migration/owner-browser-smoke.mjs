@@ -40,7 +40,7 @@ try{
    if(r.request().method()==='OPTIONS')return send({});
    if(u.pathname==='/auth/v1/token'){signedIn=true;return send({access_token:'synthetic-owner-session'})}
    if(u.pathname==='/auth/v1/logout'){signedIn=false;return send({})}
-   if(u.pathname!='/functions/v1/tcms-farm-owner')return send({},404);
+   if(!['/functions/v1/tcms-farm-owner','/functions/v1/tcms-farm-access-inbox'].includes(u.pathname))return send({},404);
    if(!signedIn||r.request().headers().authorization!=='Bearer synthetic-owner-session')return send({error:'UNAUTHENTICATED'},401);
    const b=r.request().postDataJSON();calls.push(b);
    if(!b.operation)return send({module:'TCMS3',ownerKind:'module_owner',verified:true,...mode});
@@ -50,6 +50,7 @@ try{
    if(b.operation==='executive.summary')return send({result:{module:'TCMS3',from:b.payload.from,to:b.payload.to,production:{approvedHarvestKg:15,approvedHarvestReports:1},finance:{plannedMzn:1000,recordedActualMzn:500,paidMzn:100,paidCount:1,pendingProcurement:0},operations:{inventoryItems:1,belowThreshold:0},services:{mealsServed:null,maintenanceOpen:0},tasks:{scheduled:0,inProgress:0,submitted:1,completed:0,overdue:0}}});
    if(b.operation==='environment.forecast')return send({error:'SIMULATED_OLD_BROKER'},503);
    if(b.operation==='environment.imagery')return send({error:'SIMULATED_OLD_BROKER'},503);
+   if(b.operation==='access.inbox'){assert.equal(u.pathname,'/functions/v1/tcms-farm-access-inbox');return send({result:{pendingCount:1,hasMore:false,rows:[{user_id:'123e4567-e89b-42d3-a456-426614174099',state:'pending',version:1,requestedAt:'2026-12-29T00:00:00Z'}]}})}
    if(b.operation==='staff.directory.create')return send({result:{employee:{...b.payload,employeeNumber:'TZ-FARM-000001',status:'pending_portal'}}});
    if(b.operation==='staff.directory.read')return send({result:{employees:[],offset:b.payload.offset}});
    if(b.operation==='dashboard.check')return send({module:'TCMS3',ownerKind:'module_owner',verified:true,dashboardReady:true,roleCount:roles.length,...mode});
@@ -90,7 +91,12 @@ try{
  await page.locator('#ownerEmail').fill('synthetic@example.test');await page.locator('#ownerPassword').fill('synthetic-test-only-password');await page.locator('#passwordLogin').click();
  await page.locator('#dashboardLaunch').waitFor({state:'visible'});await assertEntryFit(page,'#ownerActions',5);await page.setViewportSize({width:1366,height:800});const popupPromise=page.waitForEvent('popup');await page.locator('#dashboardLaunch').click();const popup=await popupPromise;
  const errors=[];popup.on('pageerror',e=>errors.push(e.message));await popup.waitForSelector('body.authenticated',{timeout:15000});
- await popup.locator('#pane_v2_overview').waitFor({state:'visible'});await popup.locator('[data-tab=adm_employees]').click();
+ await popup.locator('#pane_v2_overview').waitFor({state:'visible'});
+ await popup.locator('[data-tab=adm_access_requests]').click();
+ await popup.locator('#pane_adm_access_requests').getByText('123e4567-e89b-42d3-a456-426614174099',{exact:true}).waitFor({state:'visible'});
+ assert.equal(await popup.locator('#pane_adm_access_requests a').getAttribute('href'),'https://fernandocossa-bot.github.io/tcms-portal/permissions.html');
+ assert(calls.some(c=>c.operation==='access.inbox'));assert(!calls.some(c=>c.operation==='access.decide'));
+ await popup.locator('[data-tab=adm_employees]').click();
  const staffForm=popup.locator('.staff-directory form');await staffForm.waitFor({state:'visible'});await staffForm.locator('[name=fullName]').fill('Fictional Employee');await staffForm.locator('[name=email]').fill('test@example.invalid');await staffForm.locator('[name=requestedRole]').selectOption('maintenance_technician');await staffForm.locator('button[type=submit]').click();await popup.locator('.staff-directory').getByText('TZ-FARM-000001',{exact:true}).waitFor({state:'visible'});
  assert(await popup.locator('#ownerRoleWrap').isVisible());
  assert(await popup.locator('#roleHeroBanner #ownerRoleSelect').isVisible());
@@ -134,7 +140,7 @@ try{
  assert.equal(await popup.evaluate(()=>TCMSDashboard.session.ownerOperationalWrites),true);
  const sent=await popup.evaluate(()=>MockAPI.submitOpsEntry(null,{id:crypto.randomUUID(),formId:'trip_log',data:{destination:'Synthetic',purpose:'Synthetic',km:1,fuelL:1}}));assert.equal(sent.ok,true);assert(calls.some(b=>b.operation==='dashboard.record.submit'&&b.payload.collection==='opsEntries'));
  assert(!popup.url().includes('synthetic-owner-session'));assert.deepEqual(errors,[]);
- const trainingPromise=page.waitForEvent('popup');await page.locator('#trainingLaunch').click();const training=await trainingPromise;await training.waitForSelector('body.authenticated');await training.waitForFunction(()=>document.getElementById('migrationBanner').textContent.includes('TRAINING DATA'));await training.locator('[data-tab=adm_employees]').click();assert.equal(await training.locator('.staff-directory table tbody tr').count()>17,true);assert.equal(await training.locator('.staff-directory form').count(),0);
+ const trainingPromise=page.waitForEvent('popup');await page.locator('#trainingLaunch').click();const training=await trainingPromise;await training.waitForSelector('body.authenticated');await training.waitForFunction(()=>document.getElementById('migrationBanner').textContent.includes('TRAINING DATA'));await training.locator('[data-tab=adm_access_requests]').click();await training.locator('#pane_adm_access_requests').getByText('The live request queue is unavailable in training or preview mode.').waitFor({state:'visible'});await training.locator('[data-tab=adm_employees]').click();assert.equal(await training.locator('.staff-directory table tbody tr').count()>17,true);assert.equal(await training.locator('.staff-directory form').count(),0);
  await training.locator('#ownerRoleSelect').selectOption('production_manager');await training.waitForFunction(()=>TCMSDashboard.session?.training&&TCMSDashboard.session.role==='production_manager'&&MECUZI_DATA.fieldReports.length>0);assert.equal(await training.evaluate(()=>TCMSDashboard.session.ownerOperationalWrites),false);await training.locator('[data-tab=v2_fieldwork]').click();await training.locator('#v2ReadMap .leaflet-interactive').first().waitFor({state:'visible',timeout:10000});await training.locator('.v2-weather-tile').first().waitFor({state:'visible'});assert(await training.locator('.v2-field-item').count()>1);await training.locator('.v2-field-item').nth(1).click();assert(await training.locator('.v2-field-item').nth(1).evaluate(e=>e.classList.contains('selected')));
  await training.locator('[data-tab=p3_tasks]').click();await training.locator('.p3-task').first().waitFor();assert.equal(await training.locator('#pane_p3_tasks form').count(),0);assert((await training.evaluate(()=>TCMSDashboard.workspaceRequest('tasks.create',{}).then(()=>true,()=>false)))===false);assert((await training.evaluate(()=>TCMSDashboard.workspaceRequest('environment.forecast',{}).then(()=>true,()=>false)))===false);
  assert((await training.evaluate(()=>MockAPI.createCropCycle(null,{}))).ok===false);
