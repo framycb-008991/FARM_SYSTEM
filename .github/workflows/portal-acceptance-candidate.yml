@@ -1,7 +1,7 @@
 name: Isolated Portal acceptance candidate
 on:
   push:
-    branches: [portal-acceptance-20261229]
+    branches: [portal-acceptance-20261229, farm-access-inbox-20261230]
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,8 +50,9 @@ jobs:
           insert into farm_private.farms(code,name) values ('TEST','Synthetic acceptance farm');
           insert into farm_private.production_points(farm_id,code,name) select id,c,'Synthetic point '||c from farm_private.farms cross join unnest(array['A','B','C']) c where code='TEST';
           SQL
-      - name: Verify applied migration in isolated database
+      - name: Verify applied migration and access inbox candidate in isolated database
         run: |
+          psql -v ON_ERROR_STOP=1 -f portal-integration/access-inbox/authorization.sql >/dev/null
           psql -v ON_ERROR_STOP=1 -f portal-integration/candidate/acceptance.sql
       - name: Existing SQL regression suite
         run: |

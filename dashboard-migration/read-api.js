@@ -168,7 +168,23 @@ async function workspaceRequest(operation,payload={}){
  if(!session||session.previewOnly||!reads.concat(env,writes).includes(operation)||session.training&&!reads.includes(operation)||session.ownerKind&&!session.ownerOperationalWrites&&writes.includes(operation))throw Error('access denied');
  const result=await call(operation,{...payload,role:session.role});if(current!==session||generation!==epoch||closed||!result||result.error)throw Error('request not confirmed');return result
 }
-global.TCMSDashboard=Object.freeze({workspaceRequest,staffRequest,profileRequest,snapshot,clear,lock,exit,gis,attachmentRequest,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
+async function accessInbox(){
+ const session=current,generation=epoch;
+ if(!session||session.role!=='administrator'||session.training||session.previewOnly||OWNER_MODE&&(!session.ownerKind||!session.ownerOperationalWrites))throw Error('access denied');
+ const result=await call(OWNER_MODE?'access.inbox':'access.review',{});
+ if(current!==session||generation!==epoch||closed)throw Error('session changed');
+ const rows=OWNER_MODE?result?.rows:result;
+ const count=OWNER_MODE?result?.pendingCount:rows?.length;
+ if(!Array.isArray(rows)||rows.length>100||!Number.isSafeInteger(count)||count<rows.length||OWNER_MODE&&typeof result.hasMore!=='boolean')throw Error('request not confirmed');
+ const seen=new Set();
+ const verified=rows.map(row=>{
+  if(!row||!UUID.test(row.user_id)||row.state!=='pending'||!Number.isSafeInteger(row.version)||row.version<1||seen.has(row.user_id))throw Error('invalid request');
+  seen.add(row.user_id);
+  return {userId:row.user_id,state:'pending',version:row.version,requestedAt:typeof row.requestedAt==='string'&&Number.isFinite(Date.parse(row.requestedAt))?row.requestedAt:null};
+ });
+ return {rows:verified,pendingCount:count,hasMore:OWNER_MODE?result.hasMore:rows.length===100};
+}
+global.TCMSDashboard=Object.freeze({accessInbox,workspaceRequest,staffRequest,profileRequest,snapshot,clear,lock,exit,gis,attachmentRequest,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
 })(window);
 
 

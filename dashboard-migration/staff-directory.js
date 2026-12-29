@@ -65,3 +65,51 @@ const previous=renderDataForRole;
 renderDataForRole=role=>{previous(role);const s=TCMSDashboard.session;if(role!=='administrator'||!s){reset();return}if(session!==s){reset();session=s;rows=(MECUZI_DATA.employeeDirectory||[]).slice(0,101);render()}else render()};
 window.addEventListener('tcms-dashboard-cleared',reset);
 })();
+
+/* Single authoritative Portal request inbox. Decisions require a centrally authenticated Portal session. */
+(function(){
+'use strict';
+const locales=['en-GB','pt-MZ','zh-TW'],tr=(a,b,c)=>[a,b,c][Math.max(0,locales.indexOf(currentLocale))];
+const tab='adm_access_requests',host=document.getElementById('pane_adm_employees')?.parentElement;
+if(!host)return;
+const pane=document.createElement('section');pane.className='tab-pane';pane.id='pane_'+tab;host.append(pane);
+const nav=ROLE_NAV_CONFIG.administrator,index=nav.findIndex(x=>x.id==='adm_employees');
+nav.splice(Math.max(0,index),0,{id:tab,i18n:'nav.adm_access_requests',icon:nav[index]?.icon||nav[0].icon});
+locales.forEach((l,i)=>I18N_DICTIONARY[l]['nav.adm_access_requests']=['Access Requests','Pedidos de acesso','存取申請'][i]);
+const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+let session=null,serial=0,result=null,loading=false,failed=false;
+function eligible(s){return s?.role==='administrator'&&!s.training&&!s.previewOnly&&(!TCMSDashboard.ownerMode||s.ownerKind==='module_owner'&&s.ownerOperationalWrites)}
+function reset(){serial++;session=null;result=null;loading=false;failed=false;pane.replaceChildren()}
+function here(s){return TCMSDashboard.session===s&&s===session&&AppState.currentTab===tab}
+function render(){
+ pane.replaceChildren();const s=TCMSDashboard.session;if(s?.role!=='administrator')return;
+ const card=node('article',undefined,'card ws-card');
+ card.append(node('h2',tr('Pending access requests','Pedidos de acesso pendentes','待審核存取申請'),'card-title'));
+ if(!eligible(s)){card.append(node('p',tr('The live request queue is unavailable in training or preview mode.','A fila real não está disponível em modo de treino ou pré-visualização.','訓練或預覽模式無法讀取真實申請。'),'migration-note'));pane.append(card);return}
+ const actions=node('div',undefined,'staff-actions');
+ const refresh=node('button',tr('Refresh requests','Actualizar pedidos','重新整理申請'),'btn btn-secondary btn-sm');refresh.type='button';refresh.disabled=loading;refresh.onclick=()=>load();
+ const portal=node('a',tr('Review & assign in Portal','Rever e atribuir no Portal','前往入口審核及分配'),'btn btn-primary btn-sm');portal.href='https://fernandocossa-bot.github.io/tcms-portal/permissions.html';portal.target='_blank';portal.rel='noopener noreferrer';
+ actions.append(refresh,portal);
+ const status=node('p',loading?tr('Loading verified requests…','A carregar pedidos verificados…','載入已驗證申請中…'):failed?tr('Queue unavailable. Refresh to retry; no request has been changed.','Fila indisponível. Actualize; nenhum pedido foi alterado.','佇列無法載入，請重試；未變更任何申請。'):result?tr('Pending: ','Pendentes: ','待審核：')+result.pendingCount+(result.hasMore?tr(' (first 100 shown)',' (primeiros 100)','（顯示前 100 筆）'):''):tr('Refresh to load the verified requests.','Actualize para carregar os pedidos.','請重新整理以載入申請。'),'migration-note');status.setAttribute('role','status');
+ card.append(status,actions);
+ if(result&&!failed&&!loading&&result.rows.length){
+  const wrap=node('div',undefined,'ws-table-wrap'),table=node('table',undefined,'data-table'),head=node('thead'),hr=node('tr'),body=node('tbody');
+  for(const h of [tr('Portal user UUID','UUID do utilizador','入口使用者 UUID'),tr('Status','Estado','狀態'),tr('Requested','Pedido','申請日期'),tr('Version','Versão','版本')])hr.append(node('th',h));
+  head.append(hr);table.append(head);
+  for(const r of result.rows){const row=node('tr');for(const v of [r.userId,tr('Pending','Pendente','待審核'),r.requestedAt?new Date(r.requestedAt).toLocaleString(currentLocale):'—',String(r.version)])row.append(node('td',v));body.append(row)}
+  table.append(body);wrap.append(table);card.append(wrap);
+ }else if(result&&!failed&&!loading&&!result.rows.length)card.append(node('p',tr('No pending requests.','Sem pedidos pendentes.','沒有待審核申請。'),'text-muted'));
+ card.append(node('p',tr('Names, approval, rejection, roles and production points are managed in the secure Portal permissions panel. The Farm inbox reflects those same requests.','Nomes, aprovação, rejeição, funções e pontos são geridos no painel seguro do Portal. Esta fila reflecte os mesmos pedidos.','姓名、核准、拒絕、角色及生產據點均在安全入口權限頁面管理；此農場佇列顯示相同申請。'),'text-muted'));
+ pane.append(card);
+}
+async function load(){
+ const s=TCMSDashboard.session;if(!eligible(s)||AppState.currentTab!==tab||loading)return;
+ session=s;result=null;failed=false;loading=true;const stamp=++serial;render();
+ try{const value=await TCMSDashboard.accessInbox();if(!here(s)||stamp!==serial)return;result=value}
+ catch{if(here(s)&&stamp===serial)failed=true}
+ finally{if(here(s)&&stamp===serial){loading=false;render()}}
+}
+const previousTab=switchTab;switchTab=id=>{if(id!==tab){if(session)reset()}previousTab(id);if(id===tab&&AppState.currentTab===tab){reset();render();if(eligible(TCMSDashboard.session))void load()}};
+const previousRender=renderDataForRole;renderDataForRole=role=>{previousRender(role);if(role!=='administrator'){if(session)reset();return}if(AppState.currentTab===tab){if(session!==TCMSDashboard.session){reset();render();if(eligible(TCMSDashboard.session))void load()}else render()}};
+window.addEventListener('tcms-dashboard-cleared',reset);
+})();
