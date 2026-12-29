@@ -50,9 +50,8 @@ jobs:
           insert into farm_private.farms(code,name) values ('TEST','Synthetic acceptance farm');
           insert into farm_private.production_points(farm_id,code,name) select id,c,'Synthetic point '||c from farm_private.farms cross join unnest(array['A','B','C']) c where code='TEST';
           SQL
-      - name: Apply candidate in isolated database and verify acceptance
+      - name: Verify applied migration in isolated database
         run: |
-          psql -v ON_ERROR_STOP=1 -f portal-integration/candidate/authorization.sql >/dev/null
           psql -v ON_ERROR_STOP=1 -f portal-integration/candidate/acceptance.sql
       - name: Existing SQL regression suite
         run: |

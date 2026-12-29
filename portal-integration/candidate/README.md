@@ -1,13 +1,13 @@
-# TCMS3 Portal acceptance candidate — NOT production
-This branch is for isolated testing and code review. Do not merge, run the migration on the live database, or switch the Portal launcher before authorization and acceptance are approved.
+# TCMS3 Portal integration — Farm release and Portal handover
+The Farm authorization migration and the separately authorized owner identity binding were applied and verified on 29 December 2026. The canonical migration is `supabase/migrations/20261229083242_tcms3_portal_owner_alias_and_scoped_role_assignment.sql`; `authorization.sql` here is an archival copy of the tested candidate, not a second migration. The isolated acceptance workflow now applies only the canonical migration. Portal-side replacement files remain a reviewed-handover candidate, not a deployment to the central Portal.
 
 ## Farm side
-- Candidate authorization migration adds a second protected module-owner identity per verified issuer, never substitutes the local owner. No real owner IDs are included. The production binding is a separately authorized DB transaction.
+- The authorization migration adds a second protected module-owner identity per verified issuer, never substitutes the local owner. No real owner IDs are included. The production binding is a separately authorized DB transaction.
 - Binds both identities to the same person for record and task review safeguards. Preserve independent owner session verification and global-lock checks.
 - Assigns actual dashboard roles alongside version-checked point grants. Legacy Reader remains entry-only; the 17 operational roles receive the original dashboard. Only protected owners may assign expanded managerial/sensitive roles; scoped administrators remain limited.
 - Protected owners are excluded from access queues. Existing membership permission updates require a reason, correct version and active point IDs; actions are audited.
-- The Pages build candidate publishes both /FARM_SYSTEM/dashboard/ and /FARM_SYSTEM/owner-dashboard/ using the audited, locked application. A direct visit to either remains locked without its appropriate verified opener.
-- No production data is included or imported by this branch. Test SQL is fictional and rolled back.
+- The Pages build publishes both /FARM_SYSTEM/dashboard/ and /FARM_SYSTEM/owner-dashboard/ using the audited, locked application. A direct visit to either remains locked without its appropriate verified opener.
+- No production data or private owner UUIDs are included in this release. Test SQL is fictional and rolled back.
 
 ## Portal side (Fernando)
 After the Farm-side migration and identity binding are accepted and the dashboard address is published:
