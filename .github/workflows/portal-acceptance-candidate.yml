@@ -1,7 +1,7 @@
 name: Isolated Portal acceptance candidate
 on:
   push:
-    branches: [portal-acceptance-20261229, farm-access-inbox-20261230]
+    branches: [portal-acceptance-20261229, farm-access-inbox-20261230, portal-assigned-inbox-acceptance-20261230]
   workflow_dispatch:
 permissions:
   contents: read
