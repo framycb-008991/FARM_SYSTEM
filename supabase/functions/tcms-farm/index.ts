@@ -104,7 +104,24 @@ Deno.serve(async request=>{
   if(actor.active===false)return fail('ACCOUNT_DISABLED',403);
   if(actor.passwordChangeRequired===true)return fail('PASSWORD_CHANGE_REQUIRED',403);
   if(actor.active!==true||actor.passwordChangeRequired!==false||typeof actor.globalLocked!=='boolean')return fail('SERVICE_UNAVAILABLE',503);
-  // A narrowly allowlisted RPC is the only caller of private business functions.
+  // Pull verified assignments only on owner review. Never accept target IDs from the browser.
+  if(body.operation==='access.review'&&payload.includeExisting===true&&!actor.globalLocked&&issuer==='https://yvrrfedbaugqfgrvnmar.supabase.co/auth/v1'){
+   try{
+    const inbox=await fetch('https://yvrrfedbaugqfgrvnmar.supabase.co/functions/v1/farm-assignment-inbox',{
+     method:'POST',headers:{authorization},signal:AbortSignal.timeout(4500),redirect:'error'});
+    if(inbox.ok){
+     const {rows}=await inbox.json();
+     if(Array.isArray(rows)&&rows.length&&rows.every(r=>typeof r.user_id==='string'&&uuid.test(r.user_id))){
+      const staged=await fetch(farmUrl+'/rest/v1/rpc/tcms3_stage_assignments',{
+       method:'POST',headers:{apikey:farmKey,authorization:'Bearer '+farmKey,'Content-Type':'application/json'},
+       body:JSON.stringify({p_actor:actor.userId,p_issuer:actor.issuer,p_targets:rows.map(r=>r.user_id)}),
+       signal:AbortSignal.timeout(2000),redirect:'error'});
+      if(!staged.ok)console.warn('Farm staging unavailable',correlationId);
+     }
+    }
+   }catch{console.warn('Farm assignment sync deferred',correlationId);}
+  }
+  // Existing memberships remain available even when sync is unavailable.
   const result=await fetch(farmUrl+'/rest/v1/rpc/'+((body.operation.startsWith('tasks.')||body.operation.startsWith('executive.')||body.operation.startsWith('environment.'))?'tcms3_workspaces':body.operation.startsWith('staff.directory.')?'tcms3_staff_registry':body.operation.startsWith('role.profile.')?'tcms3_role_profiles':'tcms3_dispatch'),{method:'POST',headers:{apikey:farmKey,authorization:'Bearer '+farmKey,'Content-Type':'application/json'},body:JSON.stringify({p_issuer:actor.issuer,p_actor:actor.userId,p_global_locked:actor.globalLocked,p_operation:body.operation.startsWith('environment.')?'environment.authorize':body.operation,p_payload:payload,p_correlation:correlationId}),signal:AbortSignal.timeout(7000),redirect:'error'});
   if(!result.ok)return fail('SERVICE_UNAVAILABLE',503);
   const data=await result.json();
