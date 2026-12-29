@@ -42,10 +42,12 @@ jobs:
         run: |
           node dashboard-migration/browser-smoke.mjs
           node dashboard-migration/owner-browser-smoke.mjs
-      - name: Include only the audited independent owner dashboard
+      - name: Include the audited Portal and independent owner dashboards
         run: |
           test ! -e docs/owner-dashboard
+          test ! -e docs/dashboard
           cp -a dashboard-migration/.build docs/owner-dashboard
+          cp -a dashboard-migration/.build docs/dashboard
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
