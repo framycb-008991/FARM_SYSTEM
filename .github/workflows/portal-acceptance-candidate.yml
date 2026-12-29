@@ -56,6 +56,10 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f portal-integration/candidate/acceptance.sql
       - name: Existing SQL regression suite
         run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          insert into farm_private.memberships(identity_issuer,portal_user_id,state) values ('https://vjzpljgenxmurntkymho.supabase.co/auth/v1','00000000-0000-4000-8000-000000000001','approved');
+          insert into farm_private.protected_owner_bindings(binding_kind,identity_issuer,portal_user_id) values ('module_owner','https://vjzpljgenxmurntkymho.supabase.co/auth/v1','00000000-0000-4000-8000-000000000001');
+          SQL
           for f in supabase/tests/*.sql; do echo "$f"; psql -v ON_ERROR_STOP=1 -f "$f"; done
       - name: Frontend and gateway tests
         run: node --test portal-integration/candidate/broker.test.mjs dashboard-migration/read-api.test.mjs dashboard-migration/environment-public.test.mjs portal-integration/owner-entry.test.mjs supabase/tests/tcms_gateway.test.mjs supabase/tests/tcms_owner_gateway.test.mjs
