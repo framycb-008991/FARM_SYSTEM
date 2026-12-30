@@ -1,7 +1,7 @@
 name: Validate original dashboard migration
 on:
   push:
-    branches: [main]
+    branches: [main, access-review-dashboard-20261230]
     paths: ['dashboard-migration/**','supabase/**','.github/workflows/dashboard-migration-ci.yml']
   workflow_dispatch:
 permissions:
@@ -26,5 +26,7 @@ jobs:
       - name: Audit build artifact privacy and file allowlist
         run: node dashboard-migration/release-audit.mjs
       - name: Verify all original role layouts and direct-route lock
-        run: node dashboard-migration/browser-smoke.mjs
+        run: |
+          node dashboard-migration/browser-smoke.mjs
+          node dashboard-migration/owner-browser-smoke.mjs
 

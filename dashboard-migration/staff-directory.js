@@ -66,7 +66,7 @@ renderDataForRole=role=>{previous(role);const s=TCMSDashboard.session;if(role!==
 window.addEventListener('tcms-dashboard-cleared',reset);
 })();
 
-/* Single authoritative Portal request inbox. Decisions require a centrally authenticated Portal session. */
+/* Verified Portal request queue, shared by overview and access workspace. */
 (function(){
 'use strict';
 const locales=['en-GB','pt-MZ','zh-TW'],tr=(a,b,c)=>[a,b,c][Math.max(0,locales.indexOf(currentLocale))];
@@ -77,40 +77,85 @@ const nav=ROLE_NAV_CONFIG.administrator,index=nav.findIndex(x=>x.id==='adm_emplo
 nav.splice(Math.max(0,index),0,{id:tab,i18n:'nav.adm_access_requests',icon:nav[index]?.icon||nav[0].icon});
 locales.forEach((l,i)=>I18N_DICTIONARY[l]['nav.adm_access_requests']=['Access Requests','Pedidos de acesso','存取申請'][i]);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
-let session=null,serial=0,result=null,loading=false,failed=false;
+const button=(label,fn,primary=false)=>{const b=node('button',label,'btn '+(primary?'btn-primary':'btn-secondary')+' btn-sm');b.type='button';b.onclick=fn;return b};
+const portalLink=label=>{const a=node('a',label,'btn btn-primary btn-sm');a.href='https://fernandocossa-bot.github.io/tcms-portal/permissions.html#farm';a.target='_blank';a.rel='noopener noreferrer';return a};
+let session=null,serial=0,result=null,loading=false,failed=false,selected=null,revising=false,points=null,reviewError='',deciding=false,notice='';
 function eligible(s){return s?.role==='administrator'&&!s.training&&!s.previewOnly&&(!TCMSDashboard.ownerMode||s.ownerKind==='module_owner'&&s.ownerOperationalWrites)}
-function reset(){serial++;session=null;result=null;loading=false;failed=false;pane.replaceChildren()}
-function here(s){return TCMSDashboard.session===s&&s===session&&AppState.currentTab===tab}
+function reset(){serial++;session=null;result=null;loading=false;failed=false;selected=null;revising=false;points=null;reviewError='';deciding=false;notice='';pane.replaceChildren()}
+function valid(s){return TCMSDashboard.session===s&&session===s}
+function peek(){return valid(TCMSDashboard.session)&&eligible(session)?{result,loading,failed}:null}
+function notify(){if(AppState.currentTab===tab)render();window.dispatchEvent(new Event('tcms-access-queue-changed'))}
+async function load(force=false){
+ const s=TCMSDashboard.session;if(!eligible(s))return;
+ if(session!==s){reset();session=s}
+ if(loading||deciding||(!force&&(result||failed)))return;
+ result=null;failed=false;loading=true;selected=null;points=null;reviewError='';const stamp=++serial;notify();
+ try{const value=await TCMSDashboard.accessInbox();if(valid(s)&&stamp===serial)result=value}
+ catch{if(valid(s)&&stamp===serial)failed=true}
+ finally{if(valid(s)&&stamp===serial){loading=false;notify()}}
+}
+window.TCMSAccessQueue=Object.freeze({peek,load});
+const applicant=r=>r.displayName||r.email||tr('Unmatched Portal identity','Identidade do Portal não identificada','未識別的入口身分');
+const date=r=>r.requestedAt?new Date(r.requestedAt).toLocaleString(currentLocale):'—';
+async function review(r){
+ const s=session;if(!valid(s)||!result?.rows.some(x=>x.userId===r.userId&&x.version===r.version)||deciding)return;
+ selected=r;points=null;reviewError='';revising=true;render();
+ try{if(r.portalIdentityVerified&&await TCMSDashboard.accessReviewCapability()){const p=await TCMSDashboard.accessReviewPoints();if(valid(s)&&selected===r)points=p}}
+ catch{if(valid(s)&&selected===r)reviewError=tr('Direct review unavailable. Continue in the Portal.','Revisão directa indisponível. Continue no Portal.','目前無法直接審核，請前往入口。')}
+ finally{if(valid(s)&&selected===r){revising=false;render()}}
+}
+function renderReview(card,r){
+ const box=node('section',undefined,'ws-card access-review-detail');box.setAttribute('aria-label',tr('Review request','Rever pedido','審核申請'));
+ box.append(node('h3',applicant(r),'card-title'));
+ if(r.email&&r.email!==applicant(r))box.append(node('p',r.email,'text-muted'));
+ box.append(node('p',r.userId,'text-muted'),node('p',tr('Pending — no operational access','Pendente — sem acesso operacional','待審核 — 尚無操作權限'),'migration-note'));
+ if(revising){box.append(node('p',tr('Checking review authorisation…','A verificar autorização…','檢查審核權限中…'),'text-muted'))}
+ else if(!points){
+  box.append(node('p',r.portalIdentityVerified?tr('The current Portal bridge requires final decisions in its permissions panel.','O Portal exige decisões finais no seu painel de permissões.','目前須在入口權限頁完成最終決定。'):tr('Verify the applicant identity in the Portal before making a decision.','Confirme a identidade no Portal antes de decidir.','請先在入口確認申請人身分。'),'text-muted'));
+  if(reviewError)box.append(node('p',reviewError,'migration-note'));
+  box.append(portalLink(tr('Approve / Reject in Portal','Aprovar / Rejeitar no Portal','前往入口核准／拒絕')));
+ }else{
+  const form=node('form',undefined,'ws-form access-review-form');const roleLabel=node('label',tr('Assigned role','Função atribuída','分配角色'),'role-field'),role=node('select',undefined,'form-control');
+  for(const code of ['reader',...Object.keys(TCMSRoleCatalog).filter(x=>x!=='module_owner')]){const opt=node('option',code==='reader'?tr('Reader','Leitor','唯讀'):TCMSRoleCatalog[code].name[Math.max(0,locales.indexOf(currentLocale))]);opt.value=code;role.append(opt)}
+  roleLabel.append(role);form.append(roleLabel);
+  const scope=node('fieldset');scope.append(node('legend',tr('Production points','Pontos de produção','生產據點')));const checks=points.map(p=>{const l=node('label',undefined,'role-field'),input=node('input');input.type='checkbox';input.value=p.id;input.disabled=deciding;l.append(input,node('span',p.name));scope.append(l);return input});form.append(scope);
+  const reasonLabel=node('label',tr('Decision reason','Motivo da decisão','決定原因'),'role-field'),reason=node('textarea',undefined,'form-control');reason.required=true;reason.maxLength=500;reasonLabel.append(reason);form.append(reasonLabel);
+  const row=node('div',undefined,'staff-actions'),approve=button(tr('Approve','Aprovar','核准'),()=>decide('approved'),true),reject=button(tr('Reject','Rejeitar','拒絕'),()=>decide('rejected'));
+  function enable(){approve.disabled=deciding||!checks.some(x=>x.checked)||!reason.value.trim();reject.disabled=deciding||!reason.value.trim()}
+  scope.onchange=enable;reason.oninput=enable;enable();row.append(approve,reject);form.append(row);form.onsubmit=e=>e.preventDefault();box.append(form);
+  async function decide(state){
+   if(deciding||!valid(session)||selected!==r)return;
+   const ids=checks.filter(x=>x.checked).map(x=>x.value),note=reason.value.trim(),chosen=role.value;
+   if(!note||(state==='approved'&&!ids.length))return;
+   if(!window.confirm((state==='approved'?tr('Approve access for ','Aprovar acesso de ','核准存取：'):tr('Reject access for ','Rejeitar acesso de ','拒絕存取：'))+applicant(r)+'?'))return;
+   const s=session;deciding=true;enable();role.disabled=reason.disabled=true;checks.forEach(x=>x.disabled=true);
+   try{await TCMSDashboard.accessDecision(r,state,note,chosen,ids);if(!valid(s))return;notice=tr('Decision saved.','Decisão guardada.','已儲存決定。');selected=null}
+   catch{if(valid(s)){notice=tr('Decision not confirmed. Refresh the queue before retrying.','Decisão não confirmada. Actualize antes de tentar novamente.','未確認決定。請重新整理後再試。');selected=null}}
+   finally{if(valid(s)){deciding=false;void load(true)}}
+  }
+ }
+ box.append(button(tr('Close review','Fechar revisão','關閉審核'),()=>{if(!deciding){selected=null;points=null;render()}}));card.append(box);
+}
 function render(){
  pane.replaceChildren();const s=TCMSDashboard.session;if(s?.role!=='administrator')return;
- const card=node('article',undefined,'card ws-card');
+ const card=node('article',undefined,'card ws-card access-queue');
  card.append(node('h2',tr('Pending access requests','Pedidos de acesso pendentes','待審核存取申請'),'card-title'));
  if(!eligible(s)){card.append(node('p',tr('The live request queue is unavailable in training or preview mode.','A fila real não está disponível em modo de treino ou pré-visualização.','訓練或預覽模式無法讀取真實申請。'),'migration-note'));pane.append(card);return}
- const actions=node('div',undefined,'staff-actions');
- const refresh=node('button',tr('Refresh requests','Actualizar pedidos','重新整理申請'),'btn btn-secondary btn-sm');refresh.type='button';refresh.disabled=loading;refresh.onclick=()=>load();
- const portal=node('a',tr('Review & assign in Portal','Rever e atribuir no Portal','前往入口審核及分配'),'btn btn-primary btn-sm');portal.href='https://fernandocossa-bot.github.io/tcms-portal/permissions.html';portal.target='_blank';portal.rel='noopener noreferrer';
- actions.append(refresh,portal);
- const status=node('p',loading?tr('Loading verified requests…','A carregar pedidos verificados…','載入已驗證申請中…'):failed?tr('Queue unavailable. Refresh to retry; no request has been changed.','Fila indisponível. Actualize; nenhum pedido foi alterado.','佇列無法載入，請重試；未變更任何申請。'):result?tr('Pending: ','Pendentes: ','待審核：')+result.pendingCount+(result.hasMore?tr(' (first 100 shown)',' (primeiros 100)','（顯示前 100 筆）'):''):tr('Refresh to load the verified requests.','Actualize para carregar os pedidos.','請重新整理以載入申請。'),'migration-note');status.setAttribute('role','status');
- card.append(status,actions);
+ const actions=node('div',undefined,'staff-actions'),refresh=button(tr('Refresh requests','Actualizar pedidos','重新整理申請'),()=>load(true));refresh.disabled=loading||deciding;
+ actions.append(refresh,portalLink(tr('Review & assign in Portal','Rever e atribuir no Portal','前往入口審核及分配')));
+ const status=node('p',loading?tr('Loading verified requests…','A carregar pedidos verificados…','載入已驗證申請中…'):failed?tr('Queue unavailable. Refresh to retry.','Fila indisponível. Actualize para tentar novamente.','佇列無法載入，請重新整理。'):result?tr('Pending: ','Pendentes: ','待審核：')+(result.hasMore&&!TCMSDashboard.ownerMode?result.pendingCount+'+':result.pendingCount)+(result.hasMore?tr(' (first 100 shown)',' (primeiros 100)','（顯示前 100 筆）'):''):tr('Loading verified requests…','A carregar pedidos verificados…','載入已驗證申請中…'),'migration-note');status.setAttribute('role','status');card.append(status,actions);
+ if(notice)card.append(node('p',notice,'migration-note'));
  if(result&&!failed&&!loading&&result.rows.length){
   const wrap=node('div',undefined,'ws-table-wrap'),table=node('table',undefined,'data-table'),head=node('thead'),hr=node('tr'),body=node('tbody');
-  for(const h of [tr('Portal user UUID','UUID do utilizador','入口使用者 UUID'),tr('Status','Estado','狀態'),tr('Requested','Pedido','申請日期'),tr('Version','Versão','版本')])hr.append(node('th',h));
-  head.append(hr);table.append(head);
-  for(const r of result.rows){const row=node('tr');for(const v of [r.userId,tr('Pending','Pendente','待審核'),r.requestedAt?new Date(r.requestedAt).toLocaleString(currentLocale):'—',String(r.version)])row.append(node('td',v));body.append(row)}
+  for(const h of [tr('Applicant','Requerente','申請人'),tr('Status','Estado','狀態'),tr('Requested','Pedido','申請日期'),tr('Action','Acção','操作')])hr.append(node('th',h));head.append(hr);table.append(head);
+  for(const r of result.rows){const row=node('tr'),who=node('td');who.append(node('strong',applicant(r)));if(r.email&&r.email!==applicant(r))who.append(node('div',r.email,'text-muted'));who.append(node('div',r.userId,'text-muted access-uuid'));row.append(who,node('td',tr('Pending','Pendente','待審核')),node('td',date(r)));const act=node('td'),b=button(tr('Review','Rever','審核'),()=>review(r),true);b.disabled=deciding;act.append(b);row.append(act);body.append(row)}
   table.append(body);wrap.append(table);card.append(wrap);
  }else if(result&&!failed&&!loading&&!result.rows.length)card.append(node('p',tr('No pending requests.','Sem pedidos pendentes.','沒有待審核申請。'),'text-muted'));
- if(TCMSDashboard.ownerMode)card.append(node('p',tr('New Portal assignments are synchronized when the protected owner reviews the central Portal queue. Open Review & assign in Portal, then refresh here. Employees do not need to sign in.','As novas atribuições são sincronizadas quando o titular revê a fila central do Portal. Abra Rever e atribuir no Portal e actualize aqui. Os colaboradores não precisam de iniciar sessão.','受保護的管理員查看中央入口佇列時會同步新指派。請開啟入口審核，再重新整理此處；員工不需登入。'),'text-muted'));
- card.append(node('p',tr('Names, approval, rejection, roles and production points are managed in the secure Portal permissions panel. The Farm inbox reflects those same requests.','Nomes, aprovação, rejeição, funções e pontos são geridos no painel seguro do Portal. Esta fila reflecte os mesmos pedidos.','姓名、核准、拒絕、角色及生產據點均在安全入口權限頁面管理；此農場佇列顯示相同申請。'),'text-muted'));
+ if(selected)renderReview(card,selected);
+ if(TCMSDashboard.ownerMode)card.append(node('p',tr('Independent access shows the same pending requests. Open the Portal to synchronise new assignments and make decisions.','Acesso independente mostra os mesmos pedidos. Abra o Portal para sincronizar novas atribuições e decidir.','獨立登入顯示相同待審申請；請前往入口同步及決定。'),'text-muted'));
  pane.append(card);
 }
-async function load(){
- const s=TCMSDashboard.session;if(!eligible(s)||AppState.currentTab!==tab||loading)return;
- session=s;result=null;failed=false;loading=true;const stamp=++serial;render();
- try{const value=await TCMSDashboard.accessInbox();if(!here(s)||stamp!==serial)return;result=value}
- catch{if(here(s)&&stamp===serial)failed=true}
- finally{if(here(s)&&stamp===serial){loading=false;render()}}
-}
-const previousTab=switchTab;switchTab=id=>{if(id!==tab){if(session)reset()}previousTab(id);if(id===tab&&AppState.currentTab===tab){reset();render();if(eligible(TCMSDashboard.session))void load()}};
-const previousRender=renderDataForRole;renderDataForRole=role=>{previousRender(role);if(role!=='administrator'){if(session)reset();return}if(AppState.currentTab===tab){if(session!==TCMSDashboard.session){reset();render();if(eligible(TCMSDashboard.session))void load()}else render()}};
+const previousTab=switchTab;switchTab=id=>{previousTab(id);if(id===tab&&AppState.currentTab===tab){render();void load()}};
+const previousRender=renderDataForRole;renderDataForRole=role=>{previousRender(role);if(session&&session!==TCMSDashboard.session)reset();if(role==='administrator'&&AppState.currentTab===tab){render();void load()}};
 window.addEventListener('tcms-dashboard-cleared',reset);
 })();

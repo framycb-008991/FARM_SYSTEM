@@ -100,8 +100,8 @@ test('access inbox is role-bound, passes no identity and accepts only pending ve
  await assert.rejects(f.window.TCMSDashboard.accessInbox());
  const s=f.window.TCMSDashboard.snapshot();f.reply({...record,role:'administrator',roles:['administrator']});await s;
  let q=f.window.TCMSDashboard.accessInbox();assert.equal(f.sent.at(-1).d.operation,'access.review');assert.equal(JSON.stringify(f.sent.at(-1).d.payload),'{}');
- f.reply([{user_id:worker,state:'pending',version:1,unknown:'secret'}]);
- const r=await q;assert.equal(r.pendingCount,1);assert.equal(r.rows[0].userId,worker);assert.equal(r.rows[0].unknown,undefined);
+ f.reply([{user_id:worker,state:'pending',version:1,unknown:'secret',portalDisplayName:'Synthetic Reviewer',portalEmail:'example@example.invalid',portalIdentityVerified:true}]);
+ const r=await q;assert.equal(r.pendingCount,1);assert.equal(r.rows[0].userId,worker);assert.equal(r.rows[0].unknown,undefined);assert.equal(r.rows[0].displayName,'Synthetic Reviewer');assert.equal(r.rows[0].portalIdentityVerified,true);
  q=f.window.TCMSDashboard.accessInbox();f.reply([{user_id:worker,state:'approved',version:1}]);await assert.rejects(q);
  q=f.window.TCMSDashboard.accessInbox();f.close();await assert.rejects(q);
  const other=fixture();const a=other.window.TCMSDashboard.snapshot();other.reply(record);await a;await assert.rejects(other.window.TCMSDashboard.accessInbox());
@@ -113,4 +113,17 @@ test('independent owner inbox uses the read-only mirror and rejects training',as
  const q=f.window.TCMSDashboard.accessInbox();assert.equal(f.sent.at(-1).d.operation,'access.inbox');
  f.reply({rows:[],pendingCount:0,hasMore:false},{origin:'https://framycb-008991.github.io'});assert.equal((await q).pendingCount,0);
  const t=f.window.TCMSDashboard.snapshot();f.reply({...owner,training:true},{origin:'https://framycb-008991.github.io'});await t;await assert.rejects(f.window.TCMSDashboard.accessInbox());
+});
+
+test('native decisions require explicit central bridge version, protected current owner and confirmed result',async()=>{
+ const f=fixture(), worker='123e4567-e89b-42d3-a456-426614174099',point='123e4567-e89b-42d3-a456-426614174001';
+ const p=f.window.TCMSDashboard.snapshot();f.reply({...record,role:'administrator',roles:['administrator'],ownerKind:'module_owner'});await p;
+ const row={userId:worker,version:1,portalIdentityVerified:true};
+ const permitted={module:'TCMS3',state:'approved',ownerKind:'module_owner',permissions:['farm.access.decide']};
+ let action=f.window.TCMSDashboard.accessDecision(row,'rejected','Test');
+ f.reply(permitted);await assert.rejects(action);assert.equal(f.sent.at(-1).d.operation,'access.status');
+ action=f.window.TCMSDashboard.accessDecision(row,'approved','Test','farm_technician',[point]);f.reply({...permitted,dashboardDecisionBridge:1});
+ for(let i=0;i<8&&f.sent.at(-1).d.operation!=='access.decide';i++)await Promise.resolve();
+ assert.equal(f.sent.at(-1).d.operation,'access.decide');assert.equal(f.sent.at(-1).d.payload.userId,worker);assert.equal(f.sent.at(-1).d.payload.version,1);f.reply({state:'approved',version:2});assert.equal((await action).state,'approved');
+ await assert.rejects(f.window.TCMSDashboard.accessDecision({...row,portalIdentityVerified:false},'rejected','Test'));
 });

@@ -92,9 +92,9 @@ try{
  await page.locator('#dashboardLaunch').waitFor({state:'visible'});await assertEntryFit(page,'#ownerActions',5);await page.setViewportSize({width:1366,height:800});const popupPromise=page.waitForEvent('popup');await page.locator('#dashboardLaunch').click();const popup=await popupPromise;
  const errors=[];popup.on('pageerror',e=>errors.push(e.message));await popup.waitForSelector('body.authenticated',{timeout:15000});
  await popup.locator('#pane_v2_overview').waitFor({state:'visible'});
- await popup.locator('[data-tab=adm_access_requests]').click();
+ await popup.locator('#pane_v2_overview .v2-metric').filter({hasText:'Pending access requests'}).getByText('1',{exact:true}).waitFor({state:'visible'});await popup.locator('[data-tab=adm_access_requests]').click();
  await popup.locator('#pane_adm_access_requests').getByText('123e4567-e89b-42d3-a456-426614174099',{exact:true}).waitFor({state:'visible'});
- assert.equal(await popup.locator('#pane_adm_access_requests a').getAttribute('href'),'https://fernandocossa-bot.github.io/tcms-portal/permissions.html');
+ assert.equal(await popup.locator('#pane_adm_access_requests a').first().getAttribute('href'),'https://fernandocossa-bot.github.io/tcms-portal/permissions.html#farm');await popup.locator('#pane_adm_access_requests').getByRole('button',{name:'Review',exact:true}).click();await popup.locator('#pane_adm_access_requests').getByRole('link',{name:'Approve / Reject in Portal'}).waitFor({state:'visible'});
  assert(calls.some(c=>c.operation==='access.inbox'));assert(!calls.some(c=>c.operation==='access.decide'));
  await popup.locator('[data-tab=adm_employees]').click();
  const staffForm=popup.locator('.staff-directory form');await staffForm.waitFor({state:'visible'});await staffForm.locator('[name=fullName]').fill('Fictional Employee');await staffForm.locator('[name=email]').fill('test@example.invalid');await staffForm.locator('[name=requestedRole]').selectOption('maintenance_technician');await staffForm.locator('button[type=submit]').click();await popup.locator('.staff-directory').getByText('TZ-FARM-000001',{exact:true}).waitFor({state:'visible'});

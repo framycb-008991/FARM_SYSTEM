@@ -168,11 +168,19 @@ async function workspaceRequest(operation,payload={}){
  if(!session||session.previewOnly||!reads.concat(env,writes).includes(operation)||session.training&&!reads.includes(operation)||session.ownerKind&&!session.ownerOperationalWrites&&writes.includes(operation))throw Error('access denied');
  const result=await call(operation,{...payload,role:session.role});if(current!==session||generation!==epoch||closed||!result||result.error)throw Error('request not confirmed');return result
 }
-async function accessInbox(){
+async function accessRead(operation,payload={}){
  const session=current,generation=epoch;
  if(!session||session.role!=='administrator'||session.training||session.previewOnly||OWNER_MODE&&(!session.ownerKind||!session.ownerOperationalWrites))throw Error('access denied');
- const result=await call(OWNER_MODE?'access.inbox':'access.review',{});
+ const until=Date.now()+22000;
+ while(pending&&Date.now()<until){await new Promise(resolve=>setTimeout(resolve,50));if(current!==session||generation!==epoch||closed)throw Error('session changed')}
  if(current!==session||generation!==epoch||closed)throw Error('session changed');
+ const result=await call(operation,payload);
+ if(current!==session||generation!==epoch||closed)throw Error('session changed');
+ return result;
+}
+const profileText=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max?v.trim():null;
+async function accessInbox(){
+ const result=await accessRead(OWNER_MODE?'access.inbox':'access.review',{});
  const rows=OWNER_MODE?result?.rows:result;
  const count=OWNER_MODE?result?.pendingCount:rows?.length;
  if(!Array.isArray(rows)||rows.length>100||!Number.isSafeInteger(count)||count<rows.length||OWNER_MODE&&typeof result.hasMore!=='boolean')throw Error('request not confirmed');
@@ -180,11 +188,36 @@ async function accessInbox(){
  const verified=rows.map(row=>{
   if(!row||!UUID.test(row.user_id)||row.state!=='pending'||!Number.isSafeInteger(row.version)||row.version<1||seen.has(row.user_id))throw Error('invalid request');
   seen.add(row.user_id);
-  return {userId:row.user_id,state:'pending',version:row.version,requestedAt:typeof row.requestedAt==='string'&&Number.isFinite(Date.parse(row.requestedAt))?row.requestedAt:null};
+  return {userId:row.user_id,state:'pending',version:row.version,requestedAt:typeof row.requestedAt==='string'&&Number.isFinite(Date.parse(row.requestedAt))?row.requestedAt:null,displayName:OWNER_MODE?null:profileText(row.portalDisplayName,120),email:OWNER_MODE?null:profileText(row.portalEmail,254),portalIdentityVerified:!OWNER_MODE&&row.portalIdentityVerified===true};
  });
  return {rows:verified,pendingCount:count,hasMore:OWNER_MODE?result.hasMore:rows.length===100};
 }
-global.TCMSDashboard=Object.freeze({accessInbox,workspaceRequest,staffRequest,profileRequest,snapshot,clear,lock,exit,gis,attachmentRequest,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
+// Only a versioned, explicitly enabled central opener can relay decisions. The independent inbox is read-only.
+async function accessReviewCapability(){
+ const s=current;if(OWNER_MODE||!s||!['module_owner','system_owner'].includes(s.ownerKind))return false;
+ const status=await accessRead('access.status');
+ return status?.module==='TCMS3'&&status.state==='approved'&&['module_owner','system_owner'].includes(status.ownerKind)&&status.dashboardDecisionBridge===1&&Array.isArray(status.permissions)&&status.permissions.includes('farm.access.decide');
+}
+async function accessReviewPoints(){
+ if(!await accessReviewCapability())throw Error('Portal review required');
+ const points=await accessRead('points.read');
+ if(!Array.isArray(points)||points.length>100||points.some(p=>!p||!UUID.test(p.id)||typeof p.name!=='string'||p.name.length>200)||new Set(points.map(p=>p.id)).size!==points.length)throw Error('invalid points');
+ return points.map(p=>({id:p.id,name:p.name}));
+}
+async function accessDecision(row,state,reason,role,productionPointIds=[]){
+ const s=current;
+ if(OWNER_MODE||!s||!row||row.portalIdentityVerified!==true||!UUID.test(row.userId)||row.userId===s.sub||!Number.isSafeInteger(row.version)||row.version<1||!['approved','rejected'].includes(state)||typeof reason!=='string'||!reason.trim()||reason.trim().length>500)throw Error('invalid decision');
+ const payload={userId:row.userId,version:row.version,state,reason:reason.trim()};
+ if(state==='approved'){
+  if(!['reader',...ROLES].includes(role)||!Array.isArray(productionPointIds)||!productionPointIds.length||productionPointIds.length>100||productionPointIds.some(id=>!UUID.test(id))||new Set(productionPointIds).size!==productionPointIds.length)throw Error('invalid role or scope');
+  Object.assign(payload,{role,productionPointIds});
+ }
+ if(!await accessReviewCapability()||current!==s)throw Error('Portal review required');
+ const result=await accessRead('access.decide',payload);
+ if(result?.state!==state||result.version!==row.version+1)throw Error('decision not confirmed');
+ return result;
+}
+global.TCMSDashboard=Object.freeze({accessInbox,accessReviewCapability,accessReviewPoints,accessDecision,workspaceRequest,staffRequest,profileRequest,snapshot,clear,lock,exit,gis,attachmentRequest,ownerMode:OWNER_MODE,get session(){return current},get hasPortal(){return !!opener&&!opener.closed&&!closed},read});
 })(window);
 
 
