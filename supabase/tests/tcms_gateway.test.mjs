@@ -38,7 +38,7 @@ test('verified assignment inbox stages Portal targets before the owner queue, ne
  try{
   for(const payload of [{includeExisting:true},{}]){
    calls=[];const resp=await handler(req({operation:'access.review',payload}));
-   assert.equal(resp.status,200);assert.equal((await resp.json()).result[0].state,'pending');
+   assert.equal(resp.status,200);const row=(await resp.json()).result[0];assert.equal(row.state,'pending');assert.equal(row.portalIdentityVerified,true);assert.equal(row.portalDisplayName,'Synthetic');
    assert.equal(calls.length,4);assert.equal(calls[1].url,inbox);assert.equal(calls[1].options.headers.authorization,'Bearer central-token');
    assert(calls[2].url.endsWith('/tcms3_stage_assignments'));assert.deepEqual(JSON.parse(calls[2].options.body),{p_actor:actor,p_issuer:central,p_targets:[target,target]});
    assert.equal(calls[2].options.headers.authorization,'Bearer test-server-only');assert(calls[3].url.endsWith('/tcms3_dispatch'));

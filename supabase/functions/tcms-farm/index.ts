@@ -104,6 +104,7 @@ Deno.serve(async request=>{
   if(actor.active===false)return fail('ACCOUNT_DISABLED',403);
   if(actor.passwordChangeRequired===true)return fail('PASSWORD_CHANGE_REQUIRED',403);
   if(actor.active!==true||actor.passwordChangeRequired!==false||typeof actor.globalLocked!=='boolean')return fail('SERVICE_UNAVAILABLE',503);
+  let verifiedPortalProfiles=new Map();
   // Pull verified assignments on either Portal owner review route. The central inbox independently authenticates protected owners; the staging RPC repeats the protected binding check. Never accept target IDs from the browser.
   if(body.operation==='access.review'&&(Object.keys(payload).length===0||(Object.keys(payload).length===1&&typeof payload.includeExisting==='boolean'))&&!actor.globalLocked&&issuer===centralDefaults.issuer){
    try{
@@ -117,6 +118,7 @@ Deno.serve(async request=>{
        body:JSON.stringify({p_actor:actor.userId,p_issuer:actor.issuer,p_targets:rows.map(r=>r.user_id)}),
        signal:AbortSignal.timeout(2000),redirect:'error'});
       if(!staged.ok)console.warn('Farm staging unavailable',correlationId);
+      else for(const r of rows){if(r.user_id===actor.userId||verifiedPortalProfiles.has(r.user_id))continue;verifiedPortalProfiles.set(r.user_id,{portalIdentityVerified:true,portalDisplayName:typeof r.name==='string'&&r.name.length<=120?r.name:null,portalEmail:typeof r.email==='string'&&r.email.length<=254?r.email:null});}
      }else if(!Array.isArray(rows)||rows.length)console.warn('Farm assignment inbox returned invalid data',correlationId);
     }else console.warn('Farm assignment inbox unavailable',correlationId);
    }catch{console.warn('Farm assignment sync deferred',correlationId);}
@@ -127,6 +129,7 @@ Deno.serve(async request=>{
   const data=await result.json();
   if(data&&typeof data==='object'&&!Array.isArray(data)&&data.error)return fail(Object.hasOwn(localStatuses,data.error)?data.error:'SERVICE_UNAVAILABLE',localStatuses[data.error]??503);
   if(body.operation.startsWith('environment.')){if(data?.allowed!==true)return fail('ACCESS_DENIED',403);return reply({result:await environmentData(body.operation)});}
+  if(body.operation==='access.review'&&Array.isArray(data)&&verifiedPortalProfiles.size)return reply({result:data.map(r=>({...r,...(verifiedPortalProfiles.get(r.user_id)||{})}))});
   return reply({result:data});
  } catch {return fail('SERVICE_UNAVAILABLE',503);}
 });
